@@ -131,6 +131,17 @@ describe("FDX run-level revision marks", () => {
     }
   });
 
+  it("reads the same runs back from the file as Final Draft saved it", () => {
+    // Olukotan's export opened in Final Draft and saved again with File → Save As (no edits).
+    const saved = readFileSync(`${process.cwd()}/src/lib/__fixtures__/fd-saved-run-revisions.fdx`, "utf8");
+    expect(runsOf(saved, 1)).toEqual(expected);
+    const { imported } = importToProject(saved);
+    expect(imported.document.elements[1].metadata?.revisionRuns).toEqual([[23, 53, "fdx-revision-1"], [53, 72, "fdx-revision-2"]]);
+    expect(imported.document.elements[3].metadata?.revisionRuns).toEqual([[0, 14, "fdx-revision-2"]]);
+    expect(imported.document.elements[4].metadata?.revisionSet).toBe("fdx-revision-1");
+    expect(imported.revisionSets.map((set) => [set.name, set.mark])).toEqual([["Blue", "*"], ["Pink", "+"]]);
+  });
+
   it("moves run marks with the text when the paragraph is edited", () => {
     const runs: [number, number, string][] = [[23, 52, "b"], [52, 71, "p"]];
     const before = "The lamp turns slowly. A stranger climbs the stairs, soaked to the bone.";
