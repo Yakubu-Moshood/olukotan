@@ -34,7 +34,14 @@ const webPlatform: OlukotanPlatform = {
   save: (path, content, _expectedModifiedAt, projectData) => webStore.save(path, content, projectData), recover: (path, content) => webStore.recovery(path, content),
   async discardRecovery(path) { webStore.discardRecovery(path); }, recents: () => webStore.recents(),
   removeRecent: (id) => webStore.remove(id), pinRecent: (id, pinned) => webStore.pin(id, pinned),
-  async settings() { return { ...defaults, ...(await webStore.settings()) }; }, saveSettings: (value) => webStore.saveSettings(value),
+  async settings() {
+    const stored = await webStore.settings();
+    // The published web app carries its Google sign-in client ID, so a phone only needs to tap Sync.
+    const builtIn = (import.meta.env?.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? "";
+    const merged = { ...defaults, ...stored };
+    if (builtIn && !merged.googleClientId) return { ...merged, googleClientId: builtIn, driveSyncEnabled: true };
+    return merged;
+  }, saveSettings: (value) => webStore.saveSettings(value),
   reveal: (path) => webStore.exportProject(path), importProject: (payload) => webStore.importProject(payload),
   recordExport: (path, entry) => webStore.recordExport(path, entry),
 };
