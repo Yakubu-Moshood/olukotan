@@ -11,6 +11,14 @@ declare global {
 }
 
 const API = "https://www.googleapis.com/drive/v3";
+/**
+ * Full Drive access, so the phone sees the same "My Drive/Olukotan" folder the desktop app writes
+ * through Google Drive for desktop. (The narrower drive.file scope only sees files this web app
+ * created itself.) Google shows an "unverified app" notice for this scope until the app is verified.
+ */
+const SCOPE = "https://www.googleapis.com/auth/drive";
+/** Top-level folder in My Drive that holds Olukotan projects (shared with the desktop app). */
+export const DRIVE_FOLDER = "Olukotan";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
 let accessToken = "";
 
@@ -31,7 +39,7 @@ async function authorise(clientId: string): Promise<string> {
   if (!clientId.trim()) throw new Error("Add a Google OAuth client ID in Settings before connecting Drive.");
   await loadIdentity();
   return new Promise((resolve, reject) => {
-    const client = window.google!.accounts.oauth2.initTokenClient({ client_id: clientId.trim(), scope: "https://www.googleapis.com/auth/drive.file",
+    const client = window.google!.accounts.oauth2.initTokenClient({ client_id: clientId.trim(), scope: SCOPE,
       callback: (response) => { if (response.access_token) { accessToken = response.access_token; resolve(accessToken); } else reject(new Error(response.error || "Google Drive access was not granted.")); } });
     client.requestAccessToken({ prompt: "select_account" });
   });
@@ -52,14 +60,50 @@ async function createMetadata(name: string, mimeType: string, parents: string[],
   return driveFetch("/files?fields=id,name,mimeType", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, mimeType, parents, appProperties }) });
 }
 
+const FOLDER = "application/vnd.google-apps.folder";
+const quote = (value: string) => value.replaceAll("\\", "\\\\").replaceAll("'", "\\'");
+
+/** My Drive/Olukotan (created on first save if missing). */
 async function ensureRoot(create: boolean): Promise<DriveFile | undefined> {
-  const found = (await list("trashed=false and mimeType='application/vnd.google-apps.folder' and appProperties has { key='olukotanRoot' and value='true' }"))[0];
+  const found = (await list(`trashed=false and mimeType='${FOLDER}' and 'root' in parents and name='${quote(DRIVE_FOLDER)}'`))[0];
   if (found || !create) return found;
-  return createMetadata("Olukotan Projects", "application/vnd.google-apps.folder", ["root"], { olukotanRoot: "true" });
+  return createMetadata(DRIVE_FOLDER, FOLDER, ["root"]);
+}
+
+/** Every folder that may hold projects: My Drive/Olukotan, plus "Olukotan Projects" from earlier web versions. */
+async function projectRoots(): Promise<DriveFile[]> {
+  const main = await ensureRoot(false);
+  const legacy = await list(`trashed=false and mimeType='${FOLDER}' and appProperties has { key='olukotanRoot' and value='true' }`);
+  return [...(main ? [main] : []), ...legacy.filter((folder) => folder.id !== main?.id)];
+}
+
+/** Drive folder id of each project seen, by project id (desktop-made folders carry no Drive tags). */
+const projectFolders = new Map<string, string>();
+
+async function readManifest(folderId: string): Promise<{ manifest: ProjectManifest; files: DriveFile[] } | undefined> {
+  const files = await list(`trashed=false and '${folderId}' in parents`);
+  const manifestFile = files.find((file) => file.name === "olukotan-project.json");
+  if (!manifestFile) return undefined;
+  try {
+    const manifest = JSON.parse(await downloadText(manifestFile.id)) as ProjectManifest;
+    return manifest.application === "Olukotan" ? { manifest, files } : undefined;
+  } catch { return undefined; }
+}
+
+async function findProjectFolder(projectId: string): Promise<string | undefined> {
+  const cached = projectFolders.get(projectId); if (cached) return cached;
+  for (const root of await projectRoots()) {
+    for (const folder of await list(`trashed=false and '${root.id}' in parents and mimeType='${FOLDER}'`)) {
+      const found = await readManifest(folder.id);
+      if (found) projectFolders.set(found.manifest.projectId, folder.id);
+      if (found?.manifest.projectId === projectId) return folder.id;
+    }
+  }
+  return undefined;
 }
 
 async function uploadText(folderId: string, name: string, mimeType: string, content: string) {
-  const existing = (await list(`trashed=false and '${folderId}' in parents and name='${name.replaceAll("'", "\\'")}'`))[0];
+  const existing = (await list(`trashed=false and '${folderId}' in parents and name='${quote(name)}'`))[0];
   const file = existing ?? await createMetadata(name, mimeType, [folderId]);
   await driveFetch(`${UPLOAD}/files/${file.id}?uploadType=media`, { method: "PATCH", headers: { "Content-Type": `${mimeType}; charset=utf-8` }, body: content });
 }
@@ -74,17 +118,15 @@ export const googleDrive = {
   async connect(clientId: string) { await authorise(clientId); },
   disconnect() { const token = accessToken; accessToken = ""; if (token && window.google?.accounts.oauth2) window.google.accounts.oauth2.revoke(token, () => undefined); },
   async push(clientId: string, project: ProjectPayload, screenplay: string) {
-    await authorise(clientId); const root = (await ensureRoot(true))!;
-    const existingFolder = (await list(`trashed=false and '${root.id}' in parents and mimeType='application/vnd.google-apps.folder' and appProperties has { key='olukotanProjectId' and value='${project.manifest.projectId}' }`))[0];
-    const folder = existingFolder ?? await createMetadata(projectFolderName(project.manifest.title), "application/vnd.google-apps.folder", [root.id], { olukotanProjectId: project.manifest.projectId });
-    if (existingFolder) {
-      const remoteFiles = await list(`trashed=false and '${folder.id}' in parents`);
-      const remoteManifestFile = remoteFiles.find((file) => file.name === "olukotan-project.json");
-      if (remoteManifestFile) {
-        const remoteManifest = JSON.parse(await downloadText(remoteManifestFile.id)) as ProjectManifest;
-        if (Date.parse(remoteManifest.updatedAt) > Date.parse(project.manifest.updatedAt)) {
-          throw new Error("Google Drive contains a newer version of this project. Sync from Drive before uploading; your local copy remains safe.");
-        }
+    await authorise(clientId);
+    const existingId = await findProjectFolder(project.manifest.projectId);
+    const folder: DriveFile = existingId ? { id: existingId, name: "" } : await createMetadata(projectFolderName(project.manifest.title), FOLDER, [(await ensureRoot(true))!.id], { olukotanProjectId: project.manifest.projectId });
+    projectFolders.set(project.manifest.projectId, folder.id);
+    if (existingId) {
+      const remote = await readManifest(folder.id);
+      // Never overwrite a newer save from the desktop app (or another phone).
+      if (remote && Date.parse(remote.manifest.updatedAt) > Date.parse(project.manifest.updatedAt)) {
+        throw new Error("Google Drive contains a newer version of this project. Sync from Drive before uploading; your local copy remains safe.");
       }
     }
     const manifest: ProjectManifest = { ...project.manifest, updatedAt: new Date().toISOString(), storageMode: "google-drive" };
@@ -94,15 +136,16 @@ export const googleDrive = {
     return { ...project, manifest, screenplay, projectData: migrateProjectData(project.projectData), modifiedAt: Date.parse(manifest.updatedAt), recovery: undefined } satisfies ProjectPayload;
   },
   async pull(clientId: string): Promise<ProjectPayload[]> {
-    await authorise(clientId); const root = await ensureRoot(false); if (!root) return [];
-    const folders = await list(`trashed=false and '${root.id}' in parents and mimeType='application/vnd.google-apps.folder'`);
+    await authorise(clientId);
+    const folders = (await Promise.all((await projectRoots()).map((root) => list(`trashed=false and '${root.id}' in parents and mimeType='${FOLDER}'`)))).flat();
     const projects: ProjectPayload[] = [];
     for (const folder of folders) {
-      const files = await list(`trashed=false and '${folder.id}' in parents`);
-      const manifestFile = files.find((file) => file.name === "olukotan-project.json"); const screenplayFile = files.find((file) => file.name === "screenplay.fountain");
-      if (!manifestFile || !screenplayFile) continue;
+      const found = await readManifest(folder.id); if (!found) continue;
+      const { manifest, files } = found;
+      const screenplayFile = files.find((file) => file.name === "screenplay.fountain");
+      if (!screenplayFile || manifest.schemaVersion !== 1) continue;
+      projectFolders.set(manifest.projectId, folder.id);
       try {
-        const manifest = JSON.parse(await downloadText(manifestFile.id)) as ProjectManifest; if (manifest.application !== "Olukotan" || manifest.schemaVersion !== 1) continue;
         manifest.storageMode = "google-drive"; const screenplay = await downloadText(screenplayFile.id);
         const dataFile = files.find((file) => file.name === "screenplay-data.json");
         const projectData = dataFile ? migrateProjectData(JSON.parse(await downloadText(dataFile.id))) : migrateProjectData();
