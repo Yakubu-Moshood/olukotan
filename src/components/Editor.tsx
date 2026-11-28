@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { wordCount } from "../lib/screenplay";
 import { elementSpecs, lockPages, paginate, relockFromPage, type LayoutLine } from "../lib/pagination";
 import { pageViewGroups } from "../lib/page-view";
+import { PHONE_QUERY, useMedia } from "../lib/use-media";
 import { reconcileRevisionRuns, applyRevisionMarks, clearRevisionMarks, nextRevisionSet, revisionMarkFor, revisionSetById } from "../lib/revisions";
 import { ReportsDialog } from "./ReportsDialog";
 import { TitlePageDialog } from "./TitlePageDialog";
@@ -207,9 +208,11 @@ export function Editor(props: EditorProps) {
     const page = layout.pages[target - 1]; if (!page) return;
     const index = document.elements.findIndex((element) => element.id === page.elementIds[0]); if (index >= 0) focusElement(index);
   };
-  const pageView = projectData.screenplaySettings.pagination.viewMode === "page";
+  // On a phone the script reflows to the screen width; Page View (exact printed pages) is for larger screens.
+  const phone = useMedia(PHONE_QUERY);
+  const pageView = !phone && projectData.screenplaySettings.pagination.viewMode === "page";
   const sceneRows = useMemo(() => sceneIndex(deferredDocument, projectData, layout), [deferredDocument, projectData, layout]);
-  const jumpToScene = (row: SceneRow) => { const index = document.elements.findIndex((element) => element.metadata?.sceneId === row.sceneId); focusElement(index); };
+  const jumpToScene = (row: SceneRow) => { const index = document.elements.findIndex((element) => element.metadata?.sceneId === row.sceneId); if (phone) setShowNavigator(false); focusElement(index); };
   const reorderScene = (sceneId: string, beforeSceneId: string | null) => {
     const moved = moveScene(document, sceneId, beforeSceneId); if (moved === document) return;
     const index = moved.elements.findIndex((element) => element.metadata?.sceneId === sceneId);
@@ -891,13 +894,13 @@ export function Editor(props: EditorProps) {
       <MenuBar menus={menus}/>
       {collab && <span className={`collab-pill ${collab.status}`} onClick={() => setCollabPanel(true)}>{participants.length || 1} co-writing</span>}
     </header>
-    {showChrome && toolbarPrefs.showToolbar && <Toolbar hidden={toolbarPrefs.hidden} activeType={active?.type ?? "action"} zoom={zoom} canUndo={!!history.current.past.length} canRedo={!!history.current.future.length} canSave={dirty && !saving && !project.readOnly}
+    {showChrome && toolbarPrefs.showToolbar && <Toolbar phone={phone} hidden={toolbarPrefs.hidden} activeType={active?.type ?? "action"} zoom={zoom} canUndo={!!history.current.past.length} canRedo={!!history.current.future.length} canSave={dirty && !saving && !project.readOnly}
       view={pageView ? "page" : "normal"} split={split} navigator={showNavigator} properties={showProperties}
       actions={{ newScript: () => leaveWith(() => props.onNew?.()), open: () => leaveWith(() => props.onOpen?.()), save: onSave, print: () => void print(), spelling: () => setDialog("spelling"),
         cut: () => void clipboardAction("cut"), copy: () => void clipboardAction("copy"), paste: () => void clipboardAction("paste"), undo, redo, format: toggleFormat, setType: (type) => changeType(type), setZoom,
         normalView: () => { setSplit("none"); setViewMode("continuous"); }, pageView: () => { setSplit("none"); setViewMode("page"); }, splitVertical: () => setSplit(split === "vertical" ? "none" : "vertical"), splitHorizontal: () => setSplit(split === "horizontal" ? "none" : "horizontal"),
-        info: () => { setReportTab("Summary"); setDialog("reports"); }, help: () => setDialog("help"), toggleNavigator: () => setShowNavigator(!showNavigator), toggleProperties: () => setShowProperties(!showProperties), cards: () => setView(view === "cards" ? "script" : "cards") }}/>}
-    {showChrome && toolbarPrefs.showRuler && view === "script" && <Ruler widthIn={geometry.widthIn} zoom={zoom} left={activeSpec.left} right={activeSpec.right}
+        info: () => { setReportTab("Summary"); setDialog("reports"); }, help: () => setDialog("help"), toggleNavigator: () => setShowNavigator(!showNavigator), tab: () => commitResult(applyTab(document.elements, activeIndex, false)), toggleProperties: () => setShowProperties(!showProperties), cards: () => setView(view === "cards" ? "script" : "cards") }}/>}
+    {showChrome && toolbarPrefs.showRuler && view === "script" && !phone && <Ruler widthIn={geometry.widthIn} zoom={zoom} left={activeSpec.left} right={activeSpec.right}
       onChange={(left, right) => commitDocument(document, undefined, false, { ...projectData, elementStyles: { ...projectData.elementStyles, [active?.type ?? "action"]: { ...projectData.elementStyles?.[active?.type ?? "action"], left, right } } })}/>}
     <div className={`fd-body ${showChrome && showNavigator ? "with-nav" : ""} ${(showChrome && showProperties) || collabPanel ? "with-side" : ""}`}>
       {showChrome && showNavigator && <aside className="left-sidebar fd-nav"><div className="panel-heading"><span>Navigator</span><span className="hint">{sceneRows.length} scenes · {pages} pp</span></div><Navigator rows={sceneRows} activeSceneId={activeScene?.metadata?.sceneId} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/></aside>}

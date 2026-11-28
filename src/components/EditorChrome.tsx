@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { BookOpen, CircleHelp, Info, Clipboard, Columns2, Copy, FilePlus2, FileText, FolderOpen, LayoutList, PanelLeft, PanelRight, Printer, Redo2, Rows2, Save, Scissors, SpellCheck, Undo2 } from "lucide-react";
+import { BookOpen, CircleHelp, IndentIncrease, Info, Clipboard, Columns2, Copy, FilePlus2, FileText, FolderOpen, LayoutList, PanelLeft, PanelRight, Printer, Redo2, Rows2, Save, Scissors, SpellCheck, Undo2 } from "lucide-react";
 import { ELEMENT_LABELS, type ScreenplayElementType } from "../lib/screenplay-elements";
 
 export const SELECTABLE_TYPES: ScreenplayElementType[] = ["scene-heading", "action", "character", "parenthetical", "dialogue", "transition", "shot", "general"];
@@ -9,15 +9,32 @@ export interface ToolbarActions {
   newScript(): void; open(): void; save(): void; print(): void; spelling(): void; cut(): void; copy(): void; paste(): void;
   undo(): void; redo(): void; format(style: "bold" | "italic" | "underline"): void; setType(type: ScreenplayElementType): void; setZoom(zoom: number): void;
   normalView(): void; pageView(): void; info(): void; help(): void; splitVertical(): void; splitHorizontal(): void; toggleNavigator(): void; toggleProperties(): void; cards(): void;
+  /** Same as pressing Tab: phone keyboards have no Tab key. */
+  tab?(): void;
 }
 
 const Tool = ({ id, label, hidden, onClick, disabled, active, children, tint }: { id: string; label: string; hidden: string[]; onClick(): void; disabled?: boolean; active?: boolean; children: React.ReactNode; tint?: string }) =>
   hidden.includes(id) ? null : <button className={`tool ${tint ? `tint-${tint}` : ""} ${active ? "active" : ""}`} aria-label={label} title={label} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onClick}>{children}</button>;
 
-export function Toolbar({ actions, hidden, activeType, zoom, canUndo, canRedo, canSave, view, split, navigator, properties }: {
+export function Toolbar({ actions, hidden, activeType, zoom, canUndo, canRedo, canSave, view, split, navigator, properties, phone }: {
   actions: ToolbarActions; hidden: string[]; activeType: ScreenplayElementType; zoom: number; canUndo: boolean; canRedo: boolean; canSave: boolean;
-  view: "page" | "normal"; split: "none" | "vertical" | "horizontal"; navigator: boolean; properties: boolean;
+  view: "page" | "normal"; split: "none" | "vertical" | "horizontal"; navigator: boolean; properties: boolean; phone?: boolean;
 }) {
+  const elementSelect = <select className="tool-select" aria-label="Screenplay element" value={SELECTABLE_TYPES.includes(activeType) ? activeType : "action"} onChange={(event) => actions.setType(event.target.value as ScreenplayElementType)}>{SELECTABLE_TYPES.map((type) => <option key={type} value={type}>{ELEMENT_LABELS[type]}</option>)}</select>;
+  if (phone) {
+    // Phone: the tools a writer needs while typing, sized for fingers. Everything else is in the menus.
+    const none: string[] = [];
+    return <div className="toolbar phone-toolbar" role="toolbar" aria-label="Toolbar">
+      <Tool id="navigator" label="Scenes" hidden={none} active={navigator} onClick={actions.toggleNavigator}><PanelLeft size={20}/></Tool>
+      {elementSelect}
+      <Tool id="tab" label="Tab (next element type)" hidden={none} onClick={() => actions.tab?.()}><IndentIncrease size={20}/></Tool>
+      <Tool id="format" label="Bold" hidden={none} onClick={() => actions.format("bold")}><b className="fmt">B</b></Tool>
+      <Tool id="format" label="Italic" hidden={none} onClick={() => actions.format("italic")}><i className="fmt">i</i></Tool>
+      <Tool id="format" label="Underline" hidden={none} onClick={() => actions.format("underline")}><u className="fmt">U</u></Tool>
+      <Tool id="undo" label="Undo" tint="violet" hidden={none} disabled={!canUndo} onClick={actions.undo}><Undo2 size={20}/></Tool>
+      <Tool id="redo" label="Redo" tint="violet" hidden={none} disabled={!canRedo} onClick={actions.redo}><Redo2 size={20}/></Tool>
+    </div>;
+  }
   const group = (ids: string[], content: React.ReactNode) => ids.every((id) => hidden.includes(id)) ? null : <div className="tool-group">{content}</div>;
   return <div className="toolbar" role="toolbar" aria-label="Toolbar">
     {group(["new", "open", "save"], <>
@@ -38,7 +55,7 @@ export function Toolbar({ actions, hidden, activeType, zoom, canUndo, canRedo, c
       <Tool id="format" label="Bold" hidden={hidden} onClick={() => actions.format("bold")}><b className="fmt">B</b></Tool>
       <Tool id="format" label="Italic" hidden={hidden} onClick={() => actions.format("italic")}><i className="fmt">i</i></Tool>
       <Tool id="format" label="Underline" hidden={hidden} onClick={() => actions.format("underline")}><u className="fmt">U</u></Tool></>)}
-    {!hidden.includes("element") && <select className="tool-select" aria-label="Screenplay element" value={SELECTABLE_TYPES.includes(activeType) ? activeType : "action"} onChange={(event) => actions.setType(event.target.value as ScreenplayElementType)}>{SELECTABLE_TYPES.map((type) => <option key={type} value={type}>{ELEMENT_LABELS[type]}</option>)}</select>}
+    {!hidden.includes("element") && elementSelect}
     {!hidden.includes("zoom") && <select className="tool-select zoom" aria-label="Zoom" value={zoom} onChange={(event) => actions.setZoom(Number(event.target.value))}>{ZOOMS.map((value) => <option key={value} value={value}>{value}%</option>)}</select>}
     {group(["views"], <>
       <Tool id="views" label="Normal view" hidden={hidden} active={view === "normal" && split === "none"} onClick={actions.normalView}><FileText size={17}/></Tool>
