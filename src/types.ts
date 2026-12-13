@@ -212,7 +212,17 @@ export interface Shot {
   image?: string;
   done?: boolean;
 }
-export interface ShootDay { id: string; sceneIds: string[]; note?: string; callSheet?: CallSheetDay }
+export interface ShootDay { id: string; sceneIds: string[]; note?: string; callSheet?: CallSheetDay; report?: DayReport }
+export type SceneShootStatus = "complete" | "part" | "not-shot";
+/** Daily production report: what actually happened on a shoot day. Times are free text. */
+export interface DayReport {
+  scenes?: Record<string, SceneShootStatus>;
+  sceneNotes?: Record<string, string>;
+  crewCall?: string; firstShot?: string; lunch?: string; wrap?: string;
+  notes?: string;
+  /** True once the day has been reported (counts towards progress). */
+  filed?: boolean;
+}
 /** What a call sheet needs for one shoot day that the script can't tell us. Times are free text ("06:30"). */
 export interface CallSheetDay {
   crewCall?: string; shootingCall?: string; lunch?: string; wrap?: string;
