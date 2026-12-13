@@ -7,6 +7,7 @@ import { buildBoard, emptySchedule } from "../lib/schedule";
 import { formatEighths } from "../lib/scene-index";
 import { printNode } from "../lib/print-node";
 import { openExternal } from "../platform";
+import { PdfButton } from "./PdfButton";
 import type { CallSheetDay, CallSheetProduction, Schedule } from "../types";
 
 export function CallSheetView({ sheets, schedule, title, onChange, onOpenStripboard, onOpenContacts, onNotice, readOnly }: {
@@ -49,7 +50,8 @@ export function CallSheetView({ sheets, schedule, title, onChange, onOpenStripbo
         <select aria-label="Shoot day" value={index} onChange={(event) => setDayIndex(Number(event.target.value))}>
           {board.days.map((day, i) => <option key={day.day.id} value={i}>Day {day.number}{day.date ? ` · ${day.date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}` : ""}</option>)}
         </select>
-        <button className="secondary" onClick={() => page.current && printNode(page.current)}><Printer size={15}/> Print / Save PDF</button>
+        <PdfButton target={page} fileName={`${title} - Call Sheet Day ${data.dayNumber}.pdf`} title={`${title} — Call Sheet, Day ${data.dayNumber}`} onNotice={onNotice}/>
+        <button className="secondary" onClick={() => page.current && printNode(page.current)}><Printer size={15}/> Print</button>
         <button className="secondary" onClick={whatsapp}><MessageCircle size={15}/> Share to WhatsApp</button>
         {typeof navigator.share === "function" && <button className="secondary" onClick={() => void share()}><Share2 size={15}/> Share…</button>}
         <button className="secondary" onClick={() => void copy()}><Copy size={15}/> Copy text</button>

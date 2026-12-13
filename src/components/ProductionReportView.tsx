@@ -6,6 +6,7 @@ import { dayProgress, differenceText, moveUnfinished, reportText, shootProgress,
 import { buildBoard, emptySchedule } from "../lib/schedule";
 import { formatEighths } from "../lib/scene-index";
 import { openExternal } from "../platform";
+import { PdfButton } from "./PdfButton";
 import type { DayReport, SceneShootStatus, Schedule, Shot } from "../types";
 
 const STATUSES: SceneShootStatus[] = ["complete", "part", "not-shot"];
@@ -47,7 +48,8 @@ export function ProductionReportView({ sheets, schedule, shots, title, onChange,
         <select aria-label="Shoot day" value={index} onChange={(event) => setDayIndex(Number(event.target.value))}>
           {board.days.map((item, i) => <option key={item.day.id} value={i}>Day {item.number}{item.date ? ` · ${item.date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}` : ""}{item.day.report?.filed ? " ✓" : ""}</option>)}
         </select>
-        <button className="secondary" onClick={() => page.current && printNode(page.current)}><Printer size={15}/> Print / Save PDF</button>
+        <PdfButton target={page} fileName={`${title} - Production Report Day ${day.dayNumber}.pdf`} title={`${title} — Production Report, Day ${day.dayNumber}`} onNotice={onNotice}/>
+        <button className="secondary" onClick={() => page.current && printNode(page.current)}><Printer size={15}/> Print</button>
         <button className="secondary" onClick={() => void openExternal(`https://wa.me/?text=${encodeURIComponent(text())}`)}><MessageCircle size={15}/> Share to WhatsApp</button>
         <button className="secondary" onClick={() => void navigator.clipboard.writeText(text()).then(() => onNotice("Report copied."), () => onNotice("Couldn't copy; use Share to WhatsApp instead."))}><Copy size={15}/> Copy text</button>
       </div>

@@ -6,13 +6,14 @@ import { printNode } from "../lib/print-node";
 import { buildBoard, emptySchedule } from "../lib/schedule";
 import { formatEighths } from "../lib/scene-index";
 import type { BreakdownItem, BudgetUnit, Schedule } from "../types";
+import { PdfButton } from "./PdfButton";
 
 const UNITS: [BudgetUnit, string][] = [["day", "per day"], ["week", "per week"], ["flat", "flat"], ["item", "each"]];
 const SOURCE_HINT: Record<BudgetRow["source"], string> = { cast: "days worked", crew: "shoot days", location: "days there", item: "days needed", line: "" };
 
 /** Production → Budget: a top sheet worked out from the cast, crew, locations, breakdown and schedule. */
-export function BudgetView({ sheets, schedule, items, onChange, onExport, readOnly }: {
-  sheets: SceneBreakdown[]; schedule?: Schedule; items: BreakdownItem[]; onChange(schedule: Schedule, items: BreakdownItem[]): void; onExport(): void; readOnly?: boolean;
+export function BudgetView({ sheets, schedule, items, title, onChange, onExport, onNotice, readOnly }: {
+  sheets: SceneBreakdown[]; title: string; onNotice(text: string): void; schedule?: Schedule; items: BreakdownItem[]; onChange(schedule: Schedule, items: BreakdownItem[]): void; onExport(): void; readOnly?: boolean;
 }) {
   const current = schedule ?? emptySchedule();
   const board = useMemo(() => buildBoard(sheets, schedule), [sheets, schedule]);
@@ -32,13 +33,14 @@ export function BudgetView({ sheets, schedule, items, onChange, onExport, readOn
           {CURRENCIES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
         <label className="ct-code">Contingency<input aria-label="Contingency percent" type="number" min={0} max={50} value={current.budget?.contingency ?? DEFAULT_CONTINGENCY} disabled={readOnly}
           onChange={(event) => set({ ...current, budget: { ...current.budget, contingency: event.target.value === "" ? 0 : Math.max(0, Number(event.target.value)) } })}/>%</label>
-        <button className="secondary" onClick={() => printable.current && printNode(printable.current)}><Printer size={15}/> Print / Save PDF</button>
+        <PdfButton target={printable} fileName={`${title} - Budget.pdf`} title={`${title} — Budget top sheet`} onNotice={onNotice}/>
+        <button className="secondary" onClick={() => printable.current && printNode(printable.current)}><Printer size={15}/> Print</button>
         <button className="secondary" onClick={onExport}><Download size={15}/> Export CSV</button>
       </div>
     </header>
     <div className="bg-body">
       <article ref={printable} className="bg-top">
-        <h3>Top sheet</h3>
+        <h3>{title} — Budget top sheet</h3>
         <table className="bg-summary"><tbody>
           {sheet.sections.map((section) => <Fragment key={section.label}>
             <tr className="bg-section"><th colSpan={2}>{section.label}</th></tr>

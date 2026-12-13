@@ -5,10 +5,11 @@ import type { SceneRow } from "../lib/scene-index";
 import { addShot, duplicateShot, frameFromImage, LENSES, loadImage, moveShot, removeShot, SHOT_ANGLES, SHOT_MOVES, SHOT_SIZES, shotLabel, shotsFor, storyboardKb, updateShot } from "../lib/shots";
 import type { Shot } from "../types";
 import { SketchDialog } from "./dialogs/SketchDialog";
+import { PdfButton } from "./PdfButton";
 
 /** Shot list and storyboard: shots planned under each scene, as a list or as frames. */
-export function ShotListView({ rows, shots, onChange, onJump, onExport, onNotice, readOnly }: {
-  rows: SceneRow[]; shots?: Shot[]; onChange(shots: Shot[]): void; onJump(elementIndex: number): void; onExport(): void; onNotice(text: string): void; readOnly?: boolean;
+export function ShotListView({ rows, shots, title, onChange, onJump, onExport, onNotice, readOnly }: {
+  rows: SceneRow[]; title: string; shots?: Shot[]; onChange(shots: Shot[]): void; onJump(elementIndex: number): void; onExport(): void; onNotice(text: string): void; readOnly?: boolean;
 }) {
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<"list" | "board">("list");
@@ -60,7 +61,8 @@ export function ShotListView({ rows, shots, onChange, onJump, onExport, onNotice
       <div className="bd-tabs">
         <button role="tab" aria-selected={mode === "list"} className={mode === "list" ? "active" : ""} onClick={() => setMode("list")}><List size={15}/> List</button>
         <button role="tab" aria-selected={mode === "board"} className={mode === "board" ? "active" : ""} onClick={() => setMode("board")}><LayoutGrid size={15}/> Storyboard</button>
-        <button className="secondary" disabled={!total} onClick={() => printable.current && printNode(printable.current)}><Printer size={15}/> Print / Save PDF</button>
+        <PdfButton target={printable} disabled={!total} fileName={`${title} - Storyboard.pdf`} title={`${title} — Storyboard`} onNotice={onNotice}/>
+        <button className="secondary" disabled={!total} onClick={() => printable.current && printNode(printable.current)}><Printer size={15}/> Print</button>
         <button className="secondary" disabled={!total} onClick={onExport}><Download size={15}/> Export CSV</button>
       </div>
     </header>
@@ -112,6 +114,7 @@ export function ShotListView({ rows, shots, onChange, onJump, onExport, onNotice
     {sketchShot && <SketchDialog title={label(Math.max(0, sceneShots.findIndex((shot) => shot.id === sketchShot.id)))} image={sketchShot.image}
       onSave={(image) => { set(sketchShot.id, { image }); setSketch(null); }} onClose={() => setSketch(null)}/>}
     <div ref={printable} className="sl-print" aria-hidden="true">
+      <h1 className="sl-print-title">{title} — Storyboard</h1>
       {withShots.map((row) => <section key={row.sceneId} className="sl-print-scene">
         <h2>{row.number ?? row.ordinal}. {row.heading}</h2>
         <div className="sl-print-grid">{shotsFor(shots, row.sceneId).map((shot, index) => <div key={shot.id} className="sl-print-card">

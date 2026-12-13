@@ -1085,12 +1085,12 @@ export function Editor(props: EditorProps) {
           onJump={(index) => focusElement(index)} onExport={() => void exportSchedule()} onClear={clearSchedule}/>}
         {view === "callsheet" && <CallSheetView sheets={breakdownSheets} schedule={projectData.schedule} title={project.manifest.title} readOnly={project.readOnly}
           onChange={(schedule) => commitData({ ...projectData, schedule })} onOpenStripboard={() => setView("stripboard")} onOpenContacts={() => setView("contacts")} onNotice={(text) => setNotice(text, 3000)}/>}
-        {view === "shots" && <ShotListView rows={sceneRows} shots={projectData.shots} readOnly={project.readOnly} onChange={(shots) => commitData({ ...projectData, shots })}
+        {view === "shots" && <ShotListView rows={sceneRows} title={project.manifest.title} shots={projectData.shots} readOnly={project.readOnly} onChange={(shots) => commitData({ ...projectData, shots })}
           onJump={(index) => focusElement(index)} onExport={() => void exportShotList()} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "report" && <ProductionReportView sheets={breakdownSheets} schedule={projectData.schedule} shots={projectData.shots} title={project.manifest.title} readOnly={project.readOnly}
           onChange={(schedule) => commitData({ ...projectData, schedule })} onOpenStripboard={() => setView("stripboard")} onNotice={(text) => setNotice(text, 3500)}/>}
         {view === "contacts" && <ContactsView sheets={breakdownSheets} schedule={projectData.schedule} readOnly={project.readOnly} onChange={(schedule) => commitData({ ...projectData, schedule })} onExport={() => void exportContacts()}/>}
-        {view === "budget" && <BudgetView sheets={breakdownSheets} schedule={projectData.schedule} items={breakdownItems(projectData)} readOnly={project.readOnly} onExport={() => void exportBudget()}
+        {view === "budget" && <BudgetView sheets={breakdownSheets} title={project.manifest.title} onNotice={(text) => setNotice(text, 3500)} schedule={projectData.schedule} items={breakdownItems(projectData)} readOnly={project.readOnly} onExport={() => void exportBudget()}
           onChange={(schedule, items) => commitData({ ...projectData, schedule, breakdown: { ...projectData.breakdown, items } })}/>}
         {view === "beats" && <BeatBoard beats={projectData.beats} scenes={sceneRows} onChange={updateBeats} onCreateScene={(beat) => insertScenesFromBeats([beat])} onJump={jumpToScene}/>}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}

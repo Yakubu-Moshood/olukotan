@@ -484,3 +484,8 @@
   .bg-table tr{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:6px 0;border-top:1px solid #f0ece3}.bg-table td{border:0;padding:0;width:auto!important}
   .bg-table td.bg-label{grid-column:1/-1}.bg-amount{text-align:left}
 }
+/* Download PDF: the off-screen copy laid out at A4 width */
+.pdf-snapshot-host .cs-page{box-shadow:none;min-height:0;margin:0;width:auto;padding:0}
+.pdf-snapshot-host .sl-print{display:block;font:11px/1.35 Arial,Helvetica,sans-serif;color:#111}
+.pdf-snapshot-host .bg-top{border:0;padding:0;overflow:visible;font:13px Arial,Helvetica,sans-serif}
+.sl-print-title{font:700 16px Arial,Helvetica,sans-serif;margin:0 0 10px}
