@@ -1,4 +1,5 @@
-import { Download, Trash2 } from "lucide-react";
+import { Download, Settings2, Sparkles, Trash2 } from "lucide-react";
+import { suggestionLabel, type Suggestion } from "../lib/ai-breakdown";
 import { useMemo, useState } from "react";
 import { BREAKDOWN_CATEGORIES, categoryOf, elementsList, type SceneBreakdown } from "../lib/breakdown";
 import { formatEighths } from "../lib/scene-index";
@@ -8,11 +9,14 @@ import { shortStoryDay, storyDayChoices, storyDayGroups, type StoryDay } from ".
  * Breakdown view: a sheet per scene (what that scene needs, by department) and the elements list
  * (every item with the scenes it is in). Built live from the tags in the script.
  */
-export function BreakdownView({ sheets, onJump, onDeleteItem, onExport, onSetStoryDay, readOnly }: {
+export function BreakdownView({ sheets, onJump, onDeleteItem, onExport, onSetStoryDay, readOnly, onSuggest, onAccept, onAiSettings, aiReady }: {
   sheets: SceneBreakdown[]; onJump(elementIndex: number): void; onDeleteItem(itemId: string): void; onExport(): void;
   /** Sets a scene's story day by hand; undefined goes back to working it out from the heading. */
   onSetStoryDay(sceneId: string, label: string | undefined): void; readOnly?: boolean;
+  /** AI tag suggestions for one scene (asks for an API key first when there isn't one). */
+  onSuggest?(sceneId: string): Promise<Suggestion[] | null>; onAccept?(suggestions: Suggestion[]): void; onAiSettings?(): void; aiReady?: boolean;
 }) {
+  const [ai, setAi] = useState<{ sceneId: string; busy: boolean; list: Suggestion[]; chosen: Set<string>; error?: string } | null>(null);
   const [tab, setTab] = useState<"sheets" | "days" | "elements">("sheets");
   const [selected, setSelected] = useState(0);
   const sheet = sheets[Math.min(selected, sheets.length - 1)];
@@ -53,7 +57,33 @@ export function BreakdownView({ sheets, onJump, onDeleteItem, onExport, onSetSto
             <div><dt>Length</dt><dd>{sheet.scene.length}</dd></div>
           </dl>
           <button className="secondary" onClick={() => onJump(sheet.scene.elementIndex)}>Go to scene</button>
+          {!readOnly && onSuggest && <span className="bd-ai-buttons">
+            <button className="secondary" disabled={ai?.busy} title={aiReady ? "Suggest tags for this scene with Claude (sends this scene's text to Anthropic)" : "Set up AI suggestions with your Anthropic API key"}
+              onClick={async () => {
+                const sceneId = sheet.scene.sceneId;
+                setAi({ sceneId, busy: true, list: [], chosen: new Set() });
+                try {
+                  const list = await onSuggest(sceneId);
+                  setAi(list ? { sceneId, busy: false, list, chosen: new Set(list.map((item) => item.id)) } : null);
+                } catch (error) { setAi({ sceneId, busy: false, list: [], chosen: new Set(), error: error instanceof Error ? error.message : String(error) }); }
+              }}><Sparkles size={15}/> {ai?.busy && ai.sceneId === sheet.scene.sceneId ? "Suggesting…" : "Suggest tags"}</button>
+            {aiReady && <button className="icon-button" aria-label="AI settings" title="AI settings" onClick={onAiSettings}><Settings2 size={15}/></button>}
+          </span>}
         </header>
+        {ai && ai.sceneId === sheet.scene.sceneId && !ai.busy && <section className="bd-ai" aria-label="Suggested tags">
+          {ai.error ? <p className="bd-ai-error">{ai.error}</p> : !ai.list.length ? <p>No new tags suggested for this scene.</p> : <>
+            <p><b>Suggested tags</b> — tick the ones to add. Each is tagged on the words shown.</p>
+            <ul>{ai.list.map((item) => <li key={item.id}><label>
+              <input type="checkbox" checked={ai.chosen.has(item.id)} onChange={(event) => { const chosen = new Set(ai.chosen); if (event.target.checked) chosen.add(item.id); else chosen.delete(item.id); setAi({ ...ai, chosen }); }}/>
+              <span className="bd-swatch" style={{ ["--tag" as string]: categoryOf(item.category).colour }}/>
+              <span><b>{suggestionLabel(item)}</b> <q>{item.quote}</q>{item.reason && <small> — {item.reason}</small>}</span>
+            </label></li>)}</ul>
+          </>}
+          <div className="bd-ai-actions">
+            <button className="secondary" onClick={() => setAi(null)}>{ai.list.length && !ai.error ? "Dismiss" : "Close"}</button>
+            {!ai.error && ai.list.length > 0 && <button className="primary" disabled={!ai.chosen.size} onClick={() => { onAccept?.(ai.list.filter((item) => ai.chosen.has(item.id))); setAi(null); }}>Add {ai.chosen.size} {ai.chosen.size === 1 ? "tag" : "tags"}</button>}
+          </div>
+        </section>}
         {sheet.storyDay?.reason && !sheet.storyDay.manual && <p className="bd-day-note">Starts {sheet.storyDay.label}: {sheet.storyDay.reason.toLowerCase()}. If that's wrong, pick the right story day above.</p>}
         {sheet.scene.summary && <p className="bd-summary">{sheet.scene.summary}</p>}
         <div className="bd-departments">

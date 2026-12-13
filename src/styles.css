@@ -420,3 +420,9 @@
   .sl-shot-body{grid-template-columns:1fr}
   .sl-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+/* AI tag suggestions */
+.bd-ai-buttons{display:inline-flex;gap:4px;align-items:center}
+.bd-ai{margin-top:12px;background:#fff;border:1px solid #c9b6f0;border-left:4px solid #7c5cd6;border-radius:8px;padding:10px 14px;font-size:14px}
+.bd-ai p{margin:0 0 6px}.bd-ai ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.bd-ai label{display:flex;gap:8px;align-items:center;cursor:pointer}.bd-ai q{color:#4a463f;font-style:italic}.bd-ai small{color:#7a756b}
+.bd-ai-error{color:#8c2f22}.bd-ai-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}

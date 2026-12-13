@@ -43,7 +43,8 @@ import { CallSheetView } from "./CallSheetView";
 import { ShotListView } from "./ShotListView";
 import { shotListCsv } from "../lib/shots";
 import { buildBoard, scheduleCsv } from "../lib/schedule";
-import { TagDialog } from "./dialogs/BreakdownDialogs";
+import { AiSettingsDialog, TagDialog } from "./dialogs/BreakdownDialogs";
+import { applySuggestions, askClaude, loadAiSettings, parseSuggestions, saveAiSettings, scenePrompt, type AiSettings, type Suggestion as TagSuggestion } from "../lib/ai-breakdown";
 import { printPdf } from "../lib/print";
 import { appVersion, closeAppWindow, openExternal, platform, saveFileAs, setWindowTitle, toggleFullscreen } from "../platform";
 import type { Stationery } from "../lib/stationery";
@@ -59,7 +60,7 @@ interface FocusRequest { index: number; cursor: number; end?: number }
 interface Suggestion { value: string; type: "character" | "character-extension" | "scene-heading"; category: string }
 type Confirm = { title: string; message: string; confirmLabel: string; danger?: boolean; onConfirm(): void };
 type Prompt = { title: string; label: string; initial?: string; confirmLabel?: string; validate?(value: string): string | undefined; onSubmit(value: string): void };
-type DialogId = "find" | "goto" | "elements" | "font" | "pageLayout" | "headerFooter" | "mores" | "titlePage" | "smartType" | "macros" | "bookmarks" | "scriptNotes" | "sendToScript"
+type DialogId = "find" | "aiSettings" | "goto" | "elements" | "font" | "pageLayout" | "headerFooter" | "mores" | "titlePage" | "smartType" | "macros" | "bookmarks" | "scriptNotes" | "sendToScript"
   | "spelling" | "thesaurus" | "tag" | "speech" | "voices" | "names" | "reformat" | "formatAssistant" | "compare" | "customize" | "options" | "sceneNumbers" | "revisions"
   | "stationery" | "saveAs" | "restoreBackup" | "printPreview" | "about" | "help" | "shortcuts" | "export" | "reports" | "screenplaySettings";
 
@@ -494,6 +495,21 @@ export function Editor(props: EditorProps) {
     catch (error) { setNotice(`Couldn't save the shot list: ${error instanceof Error ? error.message : String(error)}`); }
   };
   const clearSchedule = (clear: () => void) => setConfirm({ title: "Clear Schedule", message: "Take every scene off its shoot day and remove the shoot days? The board's Undo button brings them back.", confirmLabel: "Clear", danger: true, onConfirm: clear });
+  // AI tag suggestions (the key stays on this device; see lib/ai-breakdown.ts).
+  const [aiSettings, setAiSettings] = useState<AiSettings | null>(() => { try { return loadAiSettings(); } catch { return null; } });
+  const suggestTags = async (sceneId: string): Promise<TagSuggestion[] | null> => {
+    if (!aiSettings) { setDialog("aiSettings"); return null; }
+    const scene = breakdownSheets.find((sheet) => sheet.scene.sceneId === sceneId)?.scene; if (!scene) return [];
+    return parseSuggestions(await askClaude(aiSettings, scenePrompt(document, scene, projectData)), document, scene);
+  };
+  const acceptSuggestions = (accepted: TagSuggestion[]) => {
+    // Only words still exactly where they were (the script may have changed while the AI was thinking).
+    const valid = accepted.filter((item) => visibleText(document.elements[item.index]?.text ?? "").slice(item.start, item.end) === item.quote);
+    if (!valid.length) { setNotice("The script changed, so those suggestions no longer fit. Ask again."); return; }
+    const result = applySuggestions(document, projectData, valid);
+    commitDocument(result.document, undefined, true, result.projectData); setShowTags(true);
+    setNotice(`Added ${valid.length} ${valid.length === 1 ? "tag" : "tags"}${valid.length < accepted.length ? ` (${accepted.length - valid.length} skipped because the script changed)` : ""}.`, 3000);
+  };
   const itemsById = useMemo(() => new Map(breakdownItems(projectData).map((item) => [item.id, item])), [projectData]);
   const lineTags = (element: ScreenplayElement) => showTags && element.metadata?.tags?.length
     ? element.metadata.tags.flatMap(([start, end, id]) => { const item = itemsById.get(id); return item ? [{ start, end, colour: categoryOf(item.category).colour, name: `${categoryOf(item.category).label}: ${item.name}` }] : []; })
@@ -858,7 +874,8 @@ export function Editor(props: EditorProps) {
         { id: "prod.untag", label: "Remove Tag", run: removeTagAtCaret, disabled: project.readOnly },
         { id: "prod.breakdownView", label: "Breakdown Sheets", run: () => setView("breakdown") },
         { id: "prod.showTags", label: "Show Tags in Script", checked: showTags, run: () => setShowTags(!showTags) },
-        { id: "prod.exportBreakdown", label: "Export Breakdown (CSV)…", run: () => void exportBreakdown() },
+        { id: "prod.exportBreakdown", label: "Export Breakdown (CSV)…", run: () => void exportBreakdown() }, "separator",
+        { id: "prod.aiSettings", label: "AI Suggestions Settings…", run: () => setDialog("aiSettings") },
       ] },
       { id: "prod.schedule", label: "Schedule", submenu: [
         { id: "prod.stripboard", label: "Stripboard", run: () => setView("stripboard") },
@@ -1040,6 +1057,7 @@ export function Editor(props: EditorProps) {
         {view === "cards" && <IndexCards rows={sceneRows} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/>}
         {view === "breakdown" && <BreakdownView sheets={breakdownSheets} onJump={(index) => focusElement(index)} onExport={() => void exportBreakdown()} readOnly={project.readOnly}
           onSetStoryDay={(sceneId, label) => updateScene(sceneId, { storyDay: label })}
+          onSuggest={suggestTags} onAccept={acceptSuggestions} onAiSettings={() => setDialog("aiSettings")} aiReady={Boolean(aiSettings)}
           onDeleteItem={(id) => { const result = deleteItem(document, projectData, id); commitDocument(result.document, undefined, true, result.projectData); }}/>}
         {view === "stripboard" && <StripboardView sheets={breakdownSheets} schedule={projectData.schedule} readOnly={project.readOnly} onChange={(schedule) => commitData({ ...projectData, schedule })}
           onJump={(index) => focusElement(index)} onExport={() => void exportSchedule()} onClear={clearSchedule}/>}
@@ -1066,6 +1084,8 @@ export function Editor(props: EditorProps) {
       <hr/>{active?.type === "scene-heading" && <button role="menuitem" onClick={() => { setContextMenu(null); editSceneNumber(); }}>Set Scene Number…</button>}{SELECTABLE_TYPES.map((type) => <button role="menuitem" key={type} onClick={() => changeType(type)}>{ELEMENT_LABELS[type]} <kbd>Ctrl+{Object.entries(SHORTCUT_TYPES).find(([, value]) => value === type)?.[0] ?? ""}</kbd></button>)}</div>}
     {paletteOpen && <div className="command-palette-backdrop" onMouseDown={() => setPaletteOpen(false)}><div className="command-palette" role="dialog" aria-label="Element command palette" onMouseDown={(event) => event.stopPropagation()}><h2>Change screenplay element</h2>{SELECTABLE_TYPES.map((type) => <button key={type} onClick={() => changeType(type)}><span>{ELEMENT_LABELS[type]}</span><kbd>Ctrl+{Object.entries(SHORTCUT_TYPES).find(([, value]) => value === type)?.[0] ?? ""}</kbd></button>)}</div></div>}
 
+    {dialog === "aiSettings" && <AiSettingsDialog settings={aiSettings} onClose={() => setDialog(null)}
+      onSave={(value) => { try { saveAiSettings(value); } catch { /* storage unavailable */ } setAiSettings(value); setDialog(null); setNotice(value ? "AI suggestions are ready. Open a breakdown sheet and press Suggest tags." : "API key removed from this device.", 3500); }}/>}
     {dialog === "tag" && tagTarget && <TagDialog text={tagTarget.text} items={breakdownItems(projectData)} onTag={applyTag} onClose={() => { setDialog(null); setTagTarget(null); }}/>}
     {dialog === "find" && <FindDialog elements={document.elements} initialQuery={findQuery} onFind={findFrom} onReplace={replaceCurrent} onReplaceAll={replaceEverywhere} onClose={() => setDialog(null)}/>}
     {dialog === "goto" && <GoToDialog pages={layout.pages.map((page) => page.label)} scenes={sceneRows} bookmarks={projectData.bookmarks ?? []} onPage={(label) => goToPage(layout.pages.findIndex((page) => page.label === label) + 1)} onScene={jumpToScene} onBookmark={goToBookmark} onClose={() => setDialog(null)}/>}
