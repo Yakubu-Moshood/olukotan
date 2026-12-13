@@ -4,6 +4,7 @@ import type { SceneBreakdown } from "../lib/breakdown";
 import { addShootDay, autoSchedule, buildBoard, DEFAULT_EIGHTHS_PER_DAY, emptySchedule, formatShootDate, moveShootDay, moveStrip, removeShootDay, type Strip } from "../lib/schedule";
 import { formatEighths } from "../lib/scene-index";
 import { shortStoryDay } from "../lib/story-days";
+import { completedScenes } from "../lib/production-report";
 import type { Schedule } from "../types";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -18,6 +19,7 @@ export function StripboardView({ sheets, schedule, onChange, onJump, onExport, o
   onClear(clear: () => void): void; readOnly?: boolean;
 }) {
   const board = useMemo(() => buildBoard(sheets, schedule), [sheets, schedule]);
+  const shot = useMemo(() => completedScenes(schedule), [schedule]);
   const current = schedule ?? emptySchedule();
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -39,10 +41,10 @@ export function StripboardView({ sheets, schedule, onChange, onJump, onExport, o
 
   const strip = (item: Strip, dayId: string | null) => {
     const scene = item.sheet.scene;
-    return <div key={item.sceneId} role="listitem" className={`strip ${item.ext ? "ext" : "int"} ${item.night ? "night" : "day"} ${dragging === item.sceneId ? "dragging" : ""} ${over === `s:${item.sceneId}` ? "drop-before" : ""}`}
+    return <div key={item.sceneId} role="listitem" className={`strip ${item.ext ? "ext" : "int"} ${item.night ? "night" : "day"} ${dragging === item.sceneId ? "dragging" : ""} ${over === `s:${item.sceneId}` ? "drop-before" : ""} ${shot.has(item.sceneId) ? "is-shot" : ""}`}
       draggable={!readOnly} onDragStart={(event) => { event.dataTransfer.setData("text/olukotan-scene", item.sceneId); event.dataTransfer.effectAllowed = "move"; setDragging(item.sceneId); }}
       onDragEnd={() => { setDragging(null); setOver(null); }} onDragOver={allowDrop(`s:${item.sceneId}`)} onDrop={(event) => drop(event, dayId, item.sceneId)}>
-      <b className="strip-number">{scene.number ?? scene.ordinal}</b>
+      <b className="strip-number" title={shot.has(item.sceneId) ? "Shot (from the production report)" : undefined}>{shot.has(item.sceneId) && "✓ "}{scene.number ?? scene.ordinal}</b>
       <span className="strip-ie">{item.ext ? "EXT" : "INT"}<br/>{item.night ? "N" : "D"}</span>
       <span className="strip-set"><button className="link" title="Go to scene" onClick={() => onJump(scene.elementIndex)}>{scene.heading}</button>{scene.summary && <small>{scene.summary}</small>}</span>
       <span className="strip-day" title={item.sheet.storyDay?.label}>{item.sheet.storyDay ? shortStoryDay(item.sheet.storyDay.label) : ""}</span>

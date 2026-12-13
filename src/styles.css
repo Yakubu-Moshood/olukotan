@@ -426,3 +426,18 @@
 .bd-ai p{margin:0 0 6px}.bd-ai ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .bd-ai label{display:flex;gap:8px;align-items:center;cursor:pointer}.bd-ai q{color:#4a463f;font-style:italic}.bd-ai small{color:#7a756b}
 .bd-ai-error{color:#8c2f22}.bd-ai-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+/* Production report */
+.strip.is-shot{opacity:.55}.strip.is-shot .strip-set .link{text-decoration:line-through}
+.pr-scene{padding:6px 0;border-bottom:1px solid #f0ece3}.pr-scene:last-of-type{border-bottom:0}
+.pr-scene-head{display:grid;grid-template-columns:26px 1fr auto;gap:6px;align-items:baseline;font-size:12.5px}.pr-scene-head span{font-family:"Courier Prime",monospace;font-weight:700}.pr-scene-head small{color:#7a756b}
+.pr-status{display:flex;gap:4px;margin-top:5px}.pr-status button{flex:1;padding:6px 4px;font-size:12.5px;border:1px solid #d8d4ca;border-radius:6px;background:#fff;cursor:pointer}
+.pr-status .pr-complete.active{background:#2e7d32;border-color:#2e7d32;color:#fff}.pr-status .pr-part.active{background:#e0a100;border-color:#e0a100;color:#fff}.pr-status .pr-not-shot.active{background:#8c2f22;border-color:#8c2f22;color:#fff}
+.cs-form .pr-note{margin-top:5px}
+.pr-carry{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.pr-carry button{display:inline-flex;gap:5px;align-items:center;font-size:12.5px}
+.cs-form label.pr-filed{flex-direction:row;align-items:center;gap:8px;color:#1f1e1b;font-size:13.5px;font-weight:600;background:#fff;border:1px solid #ddd8cc;border-radius:8px;padding:10px}.cs-form .pr-filed input{width:auto}
+.pr-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;max-width:210mm;margin:0 auto 14px}
+.pr-card{background:#fff;border:1px solid #ddd8cc;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.pr-card span{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#7a756b}.pr-card b{font-size:19px}.pr-card small{color:#6b665c;font-size:12px}
+.pr-card.behind b{color:#8c2f22}.pr-card.ahead b{color:#2e7d32}
+.pr-bar{display:block;height:6px;background:#eee9de;border-radius:3px;margin-top:4px;overflow:hidden}.pr-bar i{display:block;height:100%;background:#2e7d32}
+.pr-page{min-height:0}
