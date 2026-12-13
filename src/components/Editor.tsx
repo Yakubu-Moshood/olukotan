@@ -36,6 +36,9 @@ import { findAll, nextMatch, replaceAll, replaceMatch, type FindOptions } from "
 import { exportScreenplay } from "../lib/exporters";
 import { backupArchive, backupFileName } from "../lib/backup";
 import { checkForUpdate } from "../lib/updates";
+import { breakdownCsv, breakdownItems, categoryOf, deleteItem, sceneBreakdowns, tagAt, tagText, untagAt, type BreakdownCategoryId } from "../lib/breakdown";
+import { BreakdownView } from "./BreakdownView";
+import { TagDialog } from "./dialogs/BreakdownDialogs";
 import { printPdf } from "../lib/print";
 import { appVersion, closeAppWindow, openExternal, platform, saveFileAs, setWindowTitle, toggleFullscreen } from "../platform";
 import type { Stationery } from "../lib/stationery";
@@ -52,7 +55,7 @@ interface Suggestion { value: string; type: "character" | "character-extension" 
 type Confirm = { title: string; message: string; confirmLabel: string; danger?: boolean; onConfirm(): void };
 type Prompt = { title: string; label: string; initial?: string; confirmLabel?: string; validate?(value: string): string | undefined; onSubmit(value: string): void };
 type DialogId = "find" | "goto" | "elements" | "font" | "pageLayout" | "headerFooter" | "mores" | "titlePage" | "smartType" | "macros" | "bookmarks" | "scriptNotes" | "sendToScript"
-  | "spelling" | "thesaurus" | "speech" | "voices" | "names" | "reformat" | "formatAssistant" | "compare" | "customize" | "options" | "sceneNumbers" | "revisions"
+  | "spelling" | "thesaurus" | "tag" | "speech" | "voices" | "names" | "reformat" | "formatAssistant" | "compare" | "customize" | "options" | "sceneNumbers" | "revisions"
   | "stationery" | "saveAs" | "restoreBackup" | "printPreview" | "about" | "help" | "shortcuts" | "export" | "reports" | "screenplaySettings";
 
 function cloneDocument(value: ScreenplayDocument): ScreenplayDocument { return structuredClone(value); }
@@ -86,7 +89,10 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "beats">("script");
+  const [view, setView] = useState<"script" | "cards" | "beats" | "breakdown">("script");
+  // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
+  const [showTags, setShowTags] = useState(true);
+  const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);
   const [split, setSplit] = useState<"none" | "vertical" | "horizontal">("none");
   const [splitPane, setSplitPane] = useState<"cards" | "beats">("cards");
   const [showNavigator, setShowNavigator] = useState(false);
@@ -440,6 +446,43 @@ export function Editor(props: EditorProps) {
   const saveScreenplaySettings = (value: ScreenplaySettings) => { commitData(migrateProjectData({ ...projectData, screenplaySettings: value })); setDialog(null); };
   const keepFocus = () => ({ index: activeIndex, cursor: visibleLength(active?.text ?? "") });
 
+  // ---- Script breakdown ----
+  /** Production → Breakdown → Tag Selection: the selected words (or the word at the cursor). */
+  const openTagDialog = () => {
+    setContextMenu(null);
+    const handle = activeHandle(); if (!handle || !active) return;
+    const text = handle.value;
+    let start = Math.min(handle.selectionStart, handle.selectionEnd), end = Math.max(handle.selectionStart, handle.selectionEnd);
+    if (start === end) { while (start > 0 && /[\p{L}\p{N}'’-]/u.test(text[start - 1])) start--; while (end < text.length && /[\p{L}\p{N}'’-]/u.test(text[end])) end++; }
+    while (start < end && text[start] === " ") start++; while (end > start && text[end - 1] === " ") end--;
+    if (start === end) { setNotice("Select the words to tag (for example a prop or a costume), then choose Tag for Breakdown."); return; }
+    setTagTarget({ index: activeIndex, start, end, text: text.slice(start, end) }); setDialog("tag");
+  };
+  const applyTag = (category: BreakdownCategoryId, name: string) => {
+    if (!tagTarget) return;
+    const result = tagText(document, projectData, tagTarget.index, tagTarget.start, tagTarget.end, category, name);
+    commitDocument(result.document, { index: tagTarget.index, cursor: tagTarget.end }, true, result.projectData);
+    setDialog(null); setTagTarget(null); setShowTags(true);
+    setNotice(`Tagged as ${categoryOf(category).label}: ${result.item.name}`, 2500);
+  };
+  const caretTag = () => { const handle = activeHandle(); return handle ? tagAt(active, handle.selectionStart) : undefined; };
+  const removeTagAtCaret = () => {
+    setContextMenu(null);
+    const handle = activeHandle(); if (!handle) return;
+    const next = untagAt(document, activeIndex, handle.selectionStart);
+    if (next !== document) commitDocument(next, { index: activeIndex, cursor: handle.selectionStart }, true);
+  };
+  const breakdownSheets = useMemo(() => view === "breakdown" ? sceneBreakdowns(document, projectData, layout) : [], [view, document, projectData, layout]);
+  const exportBreakdown = async () => {
+    const csv = "\ufeff" + breakdownCsv(breakdownSheets.length ? breakdownSheets : sceneBreakdowns(document, projectData, layout));
+    try { const path = await saveFileAs(`${safeTitle} - Breakdown.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Breakdown saved to ${path}`); }
+    catch (error) { setNotice(`Couldn't save the breakdown: ${error instanceof Error ? error.message : String(error)}`); }
+  };
+  const itemsById = useMemo(() => new Map(breakdownItems(projectData).map((item) => [item.id, item])), [projectData]);
+  const lineTags = (element: ScreenplayElement) => showTags && element.metadata?.tags?.length
+    ? element.metadata.tags.flatMap(([start, end, id]) => { const item = itemsById.get(id); return item ? [{ start, end, colour: categoryOf(item.category).colour, name: `${categoryOf(item.category).label}: ${item.name}` }] : []; })
+    : undefined;
+
   // ---- Scene numbers, omit, revisions, locking ----
   const activeScene = [...document.elements.slice(0, activeIndex + 1)].reverse().find((element) => element.type === "scene-heading");
   const activeSceneMeta = activeScene ? projectData.scenes.find((scene) => scene.sceneId === activeScene.metadata?.sceneId) : undefined;
@@ -730,7 +773,8 @@ export function Editor(props: EditorProps) {
       { id: "view.page", label: "Page", checked: pageView, run: () => setViewMode("page") }, "separator",
       { id: "view.script", label: "Script", checked: view === "script", run: () => setView("script") },
       { id: "view.cards", label: "Index Cards", checked: view === "cards", run: () => setView("cards") },
-      { id: "view.beats", label: "Beat Board", checked: view === "beats", run: () => setView("beats") }, "separator",
+      { id: "view.beats", label: "Beat Board", checked: view === "beats", run: () => setView("beats") },
+      { id: "view.breakdown", label: "Breakdown", checked: view === "breakdown", run: () => setView("breakdown") }, "separator",
       { id: "view.toolbar", label: "Toolbar", checked: toolbarPrefs.showToolbar, run: () => toggleToolbarPref("showToolbar") },
       { id: "view.ruler", label: "Ruler", checked: toolbarPrefs.showRuler, run: () => toggleToolbarPref("showRuler") },
       { id: "view.status", label: "Status Bar", checked: toolbarPrefs.showStatusBar, run: () => toggleToolbarPref("showStatusBar") },
@@ -790,6 +834,13 @@ export function Editor(props: EditorProps) {
       { id: "tools.options", label: "Options…", run: () => setDialog("options") },
     ] },
     { id: "production", label: "Production", items: [
+      { id: "prod.breakdown", label: "Breakdown", submenu: [
+        { id: "prod.tag", label: "Tag for Breakdown…", shortcut: "Ctrl+Shift+T", run: openTagDialog, disabled: project.readOnly || view !== "script" },
+        { id: "prod.untag", label: "Remove Tag", run: removeTagAtCaret, disabled: project.readOnly },
+        { id: "prod.breakdownView", label: "Breakdown Sheets", run: () => setView("breakdown") },
+        { id: "prod.showTags", label: "Show Tags in Script", checked: showTags, run: () => setShowTags(!showTags) },
+        { id: "prod.exportBreakdown", label: "Export Breakdown (CSV)…", run: () => void exportBreakdown() },
+      ] }, "separator",
       { id: "prod.sceneNumbers", label: "Scene Numbers…", run: () => setDialog("sceneNumbers") },
       { id: "prod.editSceneNumber", label: "Edit Scene Number…", shortcut: "Ctrl+Shift+J", run: editSceneNumber, disabled: !activeScene }, "separator",
       { id: "prod.omit", label: activeSceneMeta?.omitted ? "Restore Omitted Scene" : "Omit Scene", run: toggleOmitScene, disabled: !activeSceneMeta }, "separator",
@@ -896,7 +947,7 @@ export function Editor(props: EditorProps) {
         ? <input className="scene-number-input scene-number-left" aria-label={`Scene number ${index + 1}`} value={sceneNumber} onFocus={() => setActiveIndex(index)} onChange={(event) => updateSceneNumber(index, event.target.value.replace(/#/g, ""))}/>
         : <span className="scene-number-gutter scene-number-left">{sceneNumber}</span>)}
       {sceneNumber && showNumbers && ["right", "both"].includes(projectData.screenplaySettings.sceneNumbers.position) && <span className="scene-number-gutter scene-number-right">{sceneNumber}</span>}
-      {element.type === "page-break" ? <button className="explicit-page-break" onClick={() => setActiveIndex(index)}>Page break</button> : <RichLine register={registerLine(element.id, fragment)} fragment={fragment} onCrossFragment={(cursor) => focusElement(index, cursor)}
+      {element.type === "page-break" ? <button className="explicit-page-break" onClick={() => setActiveIndex(index)}>Page break</button> : <RichLine register={registerLine(element.id, fragment)} fragment={fragment} tags={lineTags(element)} onCrossFragment={(cursor) => focusElement(index, cursor)}
         label={`${ELEMENT_LABELS[element.type]} element ${index + 1}`} value={element.text} readOnly={project.readOnly}
         spellCheck={settings.spellCheckAsYouType !== false && !(["scene-heading", "character", "transition", "shot"].includes(element.type))}
         onFocus={() => setActiveIndex(index)} onChange={(next, cursor) => onTextChange(index, next, cursor)} onFormat={(next, start, end) => onFormat(index, next, start, end)}
@@ -959,6 +1010,8 @@ export function Editor(props: EditorProps) {
       {showChrome && showNavigator && <aside className="left-sidebar fd-nav"><div className="panel-heading"><span>Navigator</span><span className="hint">{sceneRows.length} scenes · {pages} pp</span></div><Navigator rows={sceneRows} activeSceneId={activeScene?.metadata?.sceneId} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/></aside>}
       <main className={`writing-area fd-main split-${split}`}>
         {view === "cards" && <IndexCards rows={sceneRows} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/>}
+        {view === "breakdown" && <BreakdownView sheets={breakdownSheets} onJump={(index) => focusElement(index)} onExport={() => void exportBreakdown()}
+          onDeleteItem={(id) => { const result = deleteItem(document, projectData, id); commitDocument(result.document, undefined, true, result.projectData); }}/>}
         {view === "beats" && <BeatBoard beats={projectData.beats} scenes={sceneRows} onChange={updateBeats} onCreateScene={(beat) => insertScenesFromBeats([beat])} onJump={jumpToScene}/>}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}
       </main>
@@ -973,9 +1026,12 @@ export function Editor(props: EditorProps) {
       <button role="menuitem" onClick={() => void clipboardAction("cut")} disabled={project.readOnly}>Cut <kbd>Ctrl+X</kbd></button><button role="menuitem" onClick={() => void clipboardAction("copy")}>Copy <kbd>Ctrl+C</kbd></button><button role="menuitem" onClick={() => void clipboardAction("paste")} disabled={project.readOnly}>Paste <kbd>Ctrl+V</kbd></button><button role="menuitem" onClick={() => void clipboardAction("selectAll")}>Select All <kbd>Ctrl+A</kbd></button>
       <button role="menuitem" onClick={() => { toggleFormat("bold"); setContextMenu(null); }}>Bold <kbd>Ctrl+B</kbd></button><button role="menuitem" onClick={() => { toggleFormat("italic"); setContextMenu(null); }}>Italic <kbd>Ctrl+I</kbd></button><button role="menuitem" onClick={() => { toggleFormat("underline"); setContextMenu(null); }}>Underline <kbd>Ctrl+U</kbd></button>
       <button role="menuitem" onClick={() => { setContextMenu(null); setDialog("thesaurus"); }}>Thesaurus…</button>
+      {!project.readOnly && <><hr/><button role="menuitem" onClick={openTagDialog}>Tag for Breakdown… <kbd>Ctrl+Shift+T</kbd></button>
+      {caretTag() && <button role="menuitem" onClick={removeTagAtCaret}>Remove Tag: {itemsById.get(caretTag()![2])?.name}</button>}</>}
       <hr/>{active?.type === "scene-heading" && <button role="menuitem" onClick={() => { setContextMenu(null); editSceneNumber(); }}>Set Scene Number…</button>}{SELECTABLE_TYPES.map((type) => <button role="menuitem" key={type} onClick={() => changeType(type)}>{ELEMENT_LABELS[type]} <kbd>Ctrl+{Object.entries(SHORTCUT_TYPES).find(([, value]) => value === type)?.[0] ?? ""}</kbd></button>)}</div>}
     {paletteOpen && <div className="command-palette-backdrop" onMouseDown={() => setPaletteOpen(false)}><div className="command-palette" role="dialog" aria-label="Element command palette" onMouseDown={(event) => event.stopPropagation()}><h2>Change screenplay element</h2>{SELECTABLE_TYPES.map((type) => <button key={type} onClick={() => changeType(type)}><span>{ELEMENT_LABELS[type]}</span><kbd>Ctrl+{Object.entries(SHORTCUT_TYPES).find(([, value]) => value === type)?.[0] ?? ""}</kbd></button>)}</div></div>}
 
+    {dialog === "tag" && tagTarget && <TagDialog text={tagTarget.text} items={breakdownItems(projectData)} onTag={applyTag} onClose={() => { setDialog(null); setTagTarget(null); }}/>}
     {dialog === "find" && <FindDialog elements={document.elements} initialQuery={findQuery} onFind={findFrom} onReplace={replaceCurrent} onReplaceAll={replaceEverywhere} onClose={() => setDialog(null)}/>}
     {dialog === "goto" && <GoToDialog pages={layout.pages.map((page) => page.label)} scenes={sceneRows} bookmarks={projectData.bookmarks ?? []} onPage={(label) => goToPage(layout.pages.findIndex((page) => page.label === label) + 1)} onScene={jumpToScene} onBookmark={goToBookmark} onClose={() => setDialog(null)}/>}
     {dialog === "elements" && <ElementsDialog projectData={projectData} initialType={active?.type ?? "action"} onSave={(styles, sceneHeadingSpacing) => { commitData({ ...withSettings({ pagination: { ...projectData.screenplaySettings.pagination, sceneHeadingSpacing } }), elementStyles: styles }); setDialog(null); }} onClose={() => setDialog(null)}/>}

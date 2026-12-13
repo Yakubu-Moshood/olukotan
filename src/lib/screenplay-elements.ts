@@ -20,6 +20,8 @@ export interface ScreenplayElement {
      * characters (Final Draft marks individual text runs). Characters outside every range are unmarked.
      */
     revisionRuns?: [number, number, string][];
+    /** Breakdown tags: [start, end, breakdownItemId] ranges of visible characters. */
+    tags?: [number, number, string][];
     omitted?: boolean;
     dualDialogueGroupId?: string;
     /** Paragraph-level overrides from Format → Alignment / Spacing / Space Before. */
@@ -72,6 +74,7 @@ const CHARACTER_EXTENSION_PATTERN = /\(([^)]*)\)/gu;
 const STRUCTURAL_MARKER = /^\/\*\s*OLUKOTAN:([a-z-]+)\s*\*\/$/i;
 const SCENE_ID_MARKER = /^\/\*\s*OLUKOTAN:SCENE-ID:([^*]+)\*\/$/i;
 const REVISION_MARKER = /^\/\*\s*OLUKOTAN:REV:([^*]+)\*\/$/i;
+const TAGS_MARKER = /^\/\*\s*OLUKOTAN:TAGS:(\[.*\])\s*\*\/$/i;
 const REVISION_RUNS_MARKER = /^\/\*\s*OLUKOTAN:REVRUNS:(\[.*\])\s*\*\/$/i;
 const FORMAT_MARKER = /^\/\*\s*OLUKOTAN:FMT:(\{[^*]*\})\s*\*\/$/i;
 const ANCHOR_MARKER = /^\/\*\s*OLUKOTAN:ID:([\w-]+)(?::BM:([\w-]+))?\s*\*\/$/i;
@@ -257,12 +260,14 @@ export function parseFountain(source: string): ScreenplayDocument {
   let expectingDialogue = false;
   let pendingRevision: string | undefined;
   let pendingRevisionRuns: [number, number, string][] | undefined;
+  let pendingTags: [number, number, string][] | undefined;
   let pendingFormat: NonNullable<ScreenplayElement["metadata"]>["format"] | undefined;
   let pendingAnchor: { id: string; bookmark?: string } | undefined;
   let dualGroup: string | undefined;
   const push = (element: ScreenplayElement) => {
     if (pendingRevision) { element.metadata = { ...element.metadata, revisionSet: pendingRevision }; pendingRevision = undefined; }
     if (pendingRevisionRuns) { element.metadata = { ...element.metadata, revisionRuns: pendingRevisionRuns }; pendingRevisionRuns = undefined; }
+    if (pendingTags) { element.metadata = { ...element.metadata, tags: pendingTags }; pendingTags = undefined; }
     if (pendingFormat) { element.metadata = { ...element.metadata, format: pendingFormat }; pendingFormat = undefined; }
     if (pendingAnchor) { element.id = pendingAnchor.id; element.metadata = { ...element.metadata, anchor: true, ...(pendingAnchor.bookmark ? { bookmark: pendingAnchor.bookmark } : {}) }; pendingAnchor = undefined; }
     if (dualGroup && ["character", "parenthetical", "dialogue"].includes(element.type)) element.metadata = { ...element.metadata, dualDialogueGroupId: dualGroup };
@@ -271,6 +276,14 @@ export function parseFountain(source: string): ScreenplayDocument {
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i]; const line = raw.trim();
     if (!line) { expectingDialogue = false; dualGroup = undefined; continue; }
+    const tagsMarker = line.match(TAGS_MARKER);
+    if (tagsMarker) {
+      try {
+        const parsed = JSON.parse(tagsMarker[1]) as unknown;
+        if (Array.isArray(parsed)) pendingTags = parsed.filter((tag): tag is [number, number, string] => Array.isArray(tag) && typeof tag[0] === "number" && typeof tag[1] === "number" && typeof tag[2] === "string");
+      } catch { /* ignore a damaged marker */ }
+      continue;
+    }
     const runsMarker = line.match(REVISION_RUNS_MARKER);
     if (runsMarker) {
       try {
@@ -328,7 +341,8 @@ export function parseFountain(source: string): ScreenplayDocument {
 
 function fountainText(element: ScreenplayElement, dualSecond = false): string {
   const revision = (element.metadata?.revisionSet ? `/* OLUKOTAN:REV:${element.metadata.revisionSet} */\n` : "")
-    + (element.metadata?.revisionRuns?.length ? `/* OLUKOTAN:REVRUNS:${JSON.stringify(element.metadata.revisionRuns).replace(/\*\//gu, "* /")} */\n` : "");
+    + (element.metadata?.revisionRuns?.length ? `/* OLUKOTAN:REVRUNS:${JSON.stringify(element.metadata.revisionRuns).replace(/\*\//gu, "* /")} */\n` : "")
+    + (element.metadata?.tags?.length ? `/* OLUKOTAN:TAGS:${JSON.stringify(element.metadata.tags).replace(/\*\//gu, "* /")} */\n` : "");
   const format = element.metadata?.format && Object.keys(element.metadata.format).length ? `/* OLUKOTAN:FMT:${JSON.stringify(element.metadata.format)} */\n` : "";
   const anchor = element.metadata?.anchor || element.metadata?.bookmark ? `/* OLUKOTAN:ID:${element.id}${element.metadata.bookmark ? `:BM:${element.metadata.bookmark}` : ""} */\n` : "";
   return anchor + revision + format + fountainBody(element, dualSecond);

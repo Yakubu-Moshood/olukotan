@@ -69,17 +69,42 @@ export function shiftRevisionRuns(runs: Runs, before: string, after: string, ins
   return normaliseRuns(out);
 }
 
-/** Keeps every element's run-level marks aligned with its text after any edit. */
+/**
+ * Keeps every element's range marks aligned with its text after any edit: run-level revision marks
+ * and breakdown tags move with the words they cover, and disappear if those words are deleted.
+ */
 export function reconcileRevisionRuns(previous: ScreenplayElement[], next: ScreenplayElement[]): ScreenplayElement[] {
   const before = new Map(previous.map((element) => [element.id, element]));
   return next.map((element) => {
     const old = before.get(element.id);
-    const runs = element.metadata?.revisionRuns;
-    if (!old || !runs?.length || old.text === element.text || old.metadata?.revisionRuns !== runs) return element;
-    const shifted = shiftRevisionRuns(runs, visibleText(old.text), visibleText(element.text));
-    const { revisionRuns: _old, ...rest } = element.metadata!;
-    return { ...element, metadata: shifted.length ? { ...rest, revisionRuns: shifted } : (Object.keys(rest).length ? rest : undefined) };
+    if (!old || old.text === element.text || !element.metadata) return element;
+    let metadata = element.metadata;
+    for (const key of ["revisionRuns", "tags"] as const) {
+      const ranges = metadata[key];
+      if (!ranges?.length || old.metadata?.[key] !== ranges) continue;
+      const shifted = key === "tags" ? shiftTags(ranges, visibleText(old.text), visibleText(element.text)) : shiftRevisionRuns(ranges, visibleText(old.text), visibleText(element.text));
+      const { [key]: _old, ...rest } = metadata;
+      metadata = shifted.length ? { ...rest, [key]: shifted } : rest;
+    }
+    if (metadata === element.metadata) return element;
+    return { ...element, metadata: Object.keys(metadata).length ? metadata : undefined };
   });
+}
+
+/** Like shiftRevisionRuns, but a tag stays one range: typing inside a tagged word grows it, and adjacent tags never merge. */
+function shiftTags(tags: Runs, before: string, after: string): Runs {
+  const [start, oldEnd, newEnd] = editSpan(before, after);
+  const delta = newEnd - oldEnd;
+  const out: Runs = [];
+  for (const [a, b, id] of tags) {
+    if (b <= start) out.push([a, b, id]);
+    else if (a >= oldEnd) out.push([a + delta, b + delta, id]);
+    else {
+      const from = Math.min(a, start), to = b > oldEnd ? b + delta : Math.max(newEnd, start);
+      if (to > from && (a < start || b > oldEnd || newEnd > start)) out.push([from, to, id]);
+    }
+  }
+  return out.sort((x, y) => x[0] - y[0]);
 }
 
 export function revisionHeader(projectData: ProjectData): string | undefined {

@@ -181,6 +181,8 @@ export interface ProjectData {
   pageLock: PageLock;
   /** Where the screenplay was imported from. For FDX, non-script sections are kept so export can write them back. */
   importSource?: { format: "fdx" | "fountain"; fileName: string; importedAt: string; fdxTemplate?: string };
+  /** Script breakdown: items (props, wardrobe, extras…) tagged on the script text. */
+  breakdown?: { items: BreakdownItem[] };
   productionSnapshots: { createdAt: string; reason: string; screenplay: string }[];
 }
 
@@ -195,6 +197,9 @@ export const defaultScreenplaySettings = (): ScreenplaySettings => ({
   exportDefaults: { format: "pdf", includeTitlePage: true, includeSceneNumbers: true, includePageNumbers: true, includeScriptNotes: false, includeRevisionMarks: false, includeOmittedScenes: false },
 });
 
+/** A breakdown item, e.g. a prop or a costume. Tags in the script text point at its id. */
+export interface BreakdownItem { id: string; category: string; name: string; notes?: string }
+
 export const defaultProjectData = (): ProjectData => ({ schemaVersion: 1, screenplaySettings: defaultScreenplaySettings(), scenes: [], revisionSets: [], beats: [], pageLock: { locked: false, pageStarts: [] }, productionSnapshots: [] });
 
 export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
@@ -207,6 +212,7 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     beats: Array.isArray(value?.beats) ? value.beats : [],
     pageLock: value?.pageLock && Array.isArray(value.pageLock.pageStarts) ? value.pageLock : { locked: false, pageStarts: [] },
     ...(value?.importSource ? { importSource: value.importSource } : {}),
+    ...(value?.breakdown && Array.isArray(value.breakdown.items) ? { breakdown: value.breakdown } : {}),
     ...(["elementStyles", "font", "headerFooter", "moresContinueds", "smartType", "macros", "bookmarks", "voices", "customWords", "pageLayout"] as const)
       .reduce((out, key) => (value && value[key] !== undefined ? { ...out, [key]: value[key] } : out), {} as Partial<ProjectData>),
     productionSnapshots: Array.isArray(value?.productionSnapshots) ? value.productionSnapshots : [],
