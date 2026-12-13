@@ -201,7 +201,16 @@ export const defaultScreenplaySettings = (): ScreenplaySettings => ({
   exportDefaults: { format: "pdf", includeTitlePage: true, includeSceneNumbers: true, includePageNumbers: true, includeScriptNotes: false, includeRevisionMarks: false, includeOmittedScenes: false },
 });
 
-export interface ShootDay { id: string; sceneIds: string[]; note?: string }
+export interface ShootDay { id: string; sceneIds: string[]; note?: string; callSheet?: CallSheetDay }
+/** What a call sheet needs for one shoot day that the script can't tell us. Times are free text ("06:30"). */
+export interface CallSheetDay {
+  crewCall?: string; shootingCall?: string; lunch?: string; wrap?: string;
+  weather?: string; sunrise?: string; sunset?: string; notes?: string;
+  /** Per character (upper case): pick-up, make-up and on-set times. */
+  cast?: Record<string, { pickup?: string; makeup?: string; onSet?: string }>;
+}
+/** Production details printed on every call sheet. */
+export interface CallSheetProduction { company?: string; director?: string; producer?: string; firstAd?: string; contacts?: string; hospital?: string; safety?: string }
 export interface Schedule {
   days: ShootDay[];
   /** First shoot day, as YYYY-MM-DD. */
@@ -210,6 +219,11 @@ export interface Schedule {
   daysOff?: number[];
   /** Target pages per shoot day for auto-schedule, in eighths. */
   eighthsPerDay?: number;
+  production?: CallSheetProduction;
+  /** Address and notes per set (as shown on the stripboard). */
+  locations?: Record<string, { address?: string; notes?: string }>;
+  /** Actor and phone per character (upper case). */
+  actors?: Record<string, { actor?: string; phone?: string }>;
 }
 
 /** A breakdown item, e.g. a prop or a costume. Tags in the script text point at its id. */
