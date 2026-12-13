@@ -43,6 +43,8 @@ import { CallSheetView } from "./CallSheetView";
 import { ShotListView } from "./ShotListView";
 import { ProductionReportView } from "./ProductionReportView";
 import { ContactsView } from "./ContactsView";
+import { BudgetView } from "./BudgetView";
+import { budgetCsv, topSheet } from "../lib/budget";
 import { contactsCsv } from "../lib/contacts";
 import { shotListCsv } from "../lib/shots";
 import { buildBoard, scheduleCsv } from "../lib/schedule";
@@ -98,7 +100,7 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "beats" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts">("script");
+  const [view, setView] = useState<"script" | "cards" | "beats" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget">("script");
   // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
   const [showTags, setShowTags] = useState(true);
   const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);
@@ -481,7 +483,7 @@ export function Editor(props: EditorProps) {
     const next = untagAt(document, activeIndex, handle.selectionStart);
     if (next !== document) commitDocument(next, { index: activeIndex, cursor: handle.selectionStart }, true);
   };
-  const breakdownSheets = useMemo(() => view === "breakdown" || view === "stripboard" || view === "callsheet" || view === "report" || view === "contacts" ? sceneBreakdowns(document, projectData, layout) : [], [view, document, projectData, layout]);
+  const breakdownSheets = useMemo(() => view === "breakdown" || view === "stripboard" || view === "callsheet" || view === "report" || view === "contacts" || view === "budget" ? sceneBreakdowns(document, projectData, layout) : [], [view, document, projectData, layout]);
   const exportBreakdown = async () => {
     const csv = "\ufeff" + breakdownCsv(breakdownSheets.length ? breakdownSheets : sceneBreakdowns(document, projectData, layout));
     try { const path = await saveFileAs(`${safeTitle} - Breakdown.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Breakdown saved to ${path}`); }
@@ -501,6 +503,12 @@ export function Editor(props: EditorProps) {
     const csv = "\ufeff" + contactsCsv(buildBoard(breakdownSheets.length ? breakdownSheets : sceneBreakdowns(document, projectData, layout), projectData.schedule), projectData.schedule ?? { days: [] });
     try { const path = await saveFileAs(`${safeTitle} - Contacts.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Contacts saved to ${path}`); }
     catch (error) { setNotice(`Couldn't save the contacts: ${error instanceof Error ? error.message : String(error)}`); }
+  };
+  const exportBudget = async () => {
+    const sheets = breakdownSheets.length ? breakdownSheets : sceneBreakdowns(document, projectData, layout);
+    const csv = "\ufeff" + budgetCsv(topSheet(buildBoard(sheets, projectData.schedule), projectData.schedule, breakdownItems(projectData)));
+    try { const path = await saveFileAs(`${safeTitle} - Budget.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Budget saved to ${path}`); }
+    catch (error) { setNotice(`Couldn't save the budget: ${error instanceof Error ? error.message : String(error)}`); }
   };
   const clearSchedule = (clear: () => void) => setConfirm({ title: "Clear Schedule", message: "Take every scene off its shoot day and remove the shoot days? The board's Undo button brings them back.", confirmLabel: "Clear", danger: true, onConfirm: clear });
   // AI tag suggestions (the key stays on this device; see lib/ai-breakdown.ts).
@@ -819,7 +827,8 @@ export function Editor(props: EditorProps) {
       { id: "view.callsheet", label: "Call Sheet", checked: view === "callsheet", run: () => setView("callsheet") },
       { id: "view.shots", label: "Shot List & Storyboard", checked: view === "shots", run: () => setView("shots") },
       { id: "view.report", label: "Production Report", checked: view === "report", run: () => setView("report") },
-      { id: "view.contacts", label: "Contacts", checked: view === "contacts", run: () => setView("contacts") }, "separator",
+      { id: "view.contacts", label: "Contacts", checked: view === "contacts", run: () => setView("contacts") },
+      { id: "view.budget", label: "Budget", checked: view === "budget", run: () => setView("budget") }, "separator",
       { id: "view.toolbar", label: "Toolbar", checked: toolbarPrefs.showToolbar, run: () => toggleToolbarPref("showToolbar") },
       { id: "view.ruler", label: "Ruler", checked: toolbarPrefs.showRuler, run: () => toggleToolbarPref("showRuler") },
       { id: "view.status", label: "Status Bar", checked: toolbarPrefs.showStatusBar, run: () => toggleToolbarPref("showStatusBar") },
@@ -892,6 +901,7 @@ export function Editor(props: EditorProps) {
         { id: "prod.callsheet", label: "Call Sheets", run: () => setView("callsheet") },
         { id: "prod.report", label: "Production Report", run: () => setView("report") },
         { id: "prod.contacts", label: "Cast & Crew Contacts", run: () => setView("contacts") },
+        { id: "prod.budget", label: "Budget", run: () => setView("budget") },
         { id: "prod.exportSchedule", label: "Export Schedule (CSV)…", run: () => void exportSchedule() },
       ] },
       { id: "prod.shots", label: "Shot List", submenu: [
@@ -1080,6 +1090,8 @@ export function Editor(props: EditorProps) {
         {view === "report" && <ProductionReportView sheets={breakdownSheets} schedule={projectData.schedule} shots={projectData.shots} title={project.manifest.title} readOnly={project.readOnly}
           onChange={(schedule) => commitData({ ...projectData, schedule })} onOpenStripboard={() => setView("stripboard")} onNotice={(text) => setNotice(text, 3500)}/>}
         {view === "contacts" && <ContactsView sheets={breakdownSheets} schedule={projectData.schedule} readOnly={project.readOnly} onChange={(schedule) => commitData({ ...projectData, schedule })} onExport={() => void exportContacts()}/>}
+        {view === "budget" && <BudgetView sheets={breakdownSheets} schedule={projectData.schedule} items={breakdownItems(projectData)} readOnly={project.readOnly} onExport={() => void exportBudget()}
+          onChange={(schedule, items) => commitData({ ...projectData, schedule, breakdown: { ...projectData.breakdown, items } })}/>}
         {view === "beats" && <BeatBoard beats={projectData.beats} scenes={sceneRows} onChange={updateBeats} onCreateScene={(beat) => insertScenesFromBeats([beat])} onJump={jumpToScene}/>}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}
       </main>
@@ -1088,7 +1100,7 @@ export function Editor(props: EditorProps) {
         onChat={(text) => { const sent = session.current?.chat(text); if (sent) setChat((list) => [...list, sent]); }} onLeave={() => void leaveSession()} onClose={() => setCollabPanel(false)}/>}
     </div>
     {showChrome && toolbarPrefs.showStatusBar && <StatusBar hint={notice || hint} scene={activeSceneNumber ? `Scene ${activeSceneNumber}` : activeScene ? "Scene" : "No Scene"} page={pageLabel(activePage)} pages={pages} element={active ? ELEMENT_LABELS[active.type] : ""} caps={keys.caps} num={keys.num}
-      extra={<><span className="sb-save">{saving ? "Saving…" : dirty ? "Unsaved changes" : message || "Saved"}</span>{revisionSettings.enabled && activeRevision && <span className="revision-badge" style={{ background: activeRevision.colour }}>Revising: {activeRevision.name}</span>}{projectData.pageLock.locked && <span className="lock-badge">Pages locked</span>}<span className="sb-words">{wordCount(visibleText(fountain)).toLocaleString()} words</span></>}/>}
+      extra={<><span className="sb-save">{saving ? "Saving…" : dirty ? "Unsaved changes" : message || "Saved"}</span>{revisionSettings.enabled && activeRevision && <span className="revision-badge" style={{ background: activeRevision.colour }}>Revising: {activeRevision.name}</span>}{projectData.pageLock.locked && <span className="lock-badge">Pages locked</span>}<span className="sb-words">{wordCount(visibleText(fountain.replace(/\/\*[\s\S]*?\*\//gu, " "))).toLocaleString()} words</span></>}/>}
 
     {contextMenu && <div className="element-context-menu" style={{ left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 230)), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 640)), maxHeight: "calc(100vh - 16px)", overflowY: "auto" }} role="menu" onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
       <button role="menuitem" onClick={() => void clipboardAction("cut")} disabled={project.readOnly}>Cut <kbd>Ctrl+X</kbd></button><button role="menuitem" onClick={() => void clipboardAction("copy")}>Copy <kbd>Ctrl+C</kbd></button><button role="menuitem" onClick={() => void clipboardAction("paste")} disabled={project.readOnly}>Paste <kbd>Ctrl+V</kbd></button><button role="menuitem" onClick={() => void clipboardAction("selectAll")}>Select All <kbd>Ctrl+A</kbd></button>
