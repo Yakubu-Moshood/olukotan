@@ -287,6 +287,12 @@ export function Editor(props: EditorProps) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setActiveIndex(index); setPaletteOpen(true); return; }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); event.shiftKey ? redo() : undo(); return; }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") { event.preventDefault(); redo(); return; }
+    // Shift+Down at the end of a paragraph (or Shift+Up at its start) carries the selection into the next one.
+    if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const length = area.value.length;
+      if (event.key === "ArrowDown" && area.selectionEnd >= length && index < document.elements.length - 1) { event.preventDefault(); selectBlocks(index, index + 1); return; }
+      if (event.key === "ArrowUp" && area.selectionStart <= 0 && index > 0) { event.preventDefault(); selectBlocks(index, index - 1); return; }
+    }
     if (event.key === "Escape" && suggestions.length) { event.preventDefault(); setAutocompleteOpen(false); setSuggestionIndex(-1); return; }
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && suggestions.length) {
       event.preventDefault();
@@ -324,8 +330,42 @@ export function Editor(props: EditorProps) {
     commitDocument({ ...document, elements }, { index, cursor: start, end });
   };
 
-  // ---- Block (multi-paragraph) selection: Select All, Select Scene, Shift+click ----
+  // ---- Block (multi-paragraph) selection: drag across lines, Shift+click, Shift+Up/Down, Select Scene, Select All ----
   const selectionRange = (): [number, number] => selection ?? [activeIndex, activeIndex];
+  /** The paragraph a block selection grows from (where the drag or Shift+arrow started). */
+  const selectionAnchor = useRef<number | null>(null);
+  const selectBlocks = (anchor: number, to: number) => {
+    const last = document.elements.length - 1;
+    const a = Math.max(0, Math.min(last, anchor)), b = Math.max(0, Math.min(last, to));
+    selectionAnchor.current = a;
+    setSelection([Math.min(a, b), Math.max(a, b)]);
+    window.getSelection()?.removeAllRanges();
+    paper.current?.focus({ preventScroll: true });
+  };
+  /** Dragging from one paragraph into another selects every paragraph in between. */
+  const startDragSelect = (event: React.MouseEvent, index: number) => {
+    if (event.button !== 0 || event.shiftKey) return;
+    const scroller = paper.current?.closest(".page-wrap") as HTMLElement | null;
+    let crossed = false;
+    const blockAt = (x: number, y: number) => {
+      const target = (window.document.elementFromPoint(x, y) as HTMLElement | null)?.closest("[data-index]") as HTMLElement | null;
+      return target ? Number(target.dataset.index) : undefined;
+    };
+    const move = (moveEvent: MouseEvent) => {
+      if (!(moveEvent.buttons & 1)) { up(); return; }
+      if (scroller) {
+        const box = scroller.getBoundingClientRect();
+        if (moveEvent.clientY > box.bottom - 40) scroller.scrollTop += 24; else if (moveEvent.clientY < box.top + 40) scroller.scrollTop -= 24;
+      }
+      const over = blockAt(moveEvent.clientX, moveEvent.clientY);
+      if (over === undefined) return;
+      if (over !== index) { crossed = true; moveEvent.preventDefault(); selectBlocks(index, over); }
+      else if (crossed) { crossed = false; setSelection(null); selectionAnchor.current = null; focusElement(index); }
+    };
+    const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  };
   const selectionFountain = () => { const [a, b] = selectionRange(); return serializeFountain({ preamble: "", elements: document.elements.slice(a, b + 1) }).trim(); };
   const deleteSelection = () => {
     const [a, b] = selectionRange();
@@ -351,8 +391,8 @@ export function Editor(props: EditorProps) {
       if (text && !onPaste(activeIndex, text, handle)) handle.insertText(text);
     } catch { setNotice("Press Ctrl+V to paste — this window wasn't given clipboard access."); }
   };
-  const selectAll = () => { setSelection([0, document.elements.length - 1]); paper.current?.focus(); setNotice("Whole script selected — Copy, Cut, Delete, Reformat or Mark Revised apply to all of it.", 3000); };
-  const selectScene = () => { const [a, b] = sceneRangeOf(activeIndex); setSelection([a, b - 1]); paper.current?.focus(); };
+  const selectAll = () => { selectionAnchor.current = 0; setSelection([0, document.elements.length - 1]); paper.current?.focus(); setNotice("Whole script selected — Copy, Cut, Delete, Reformat or Mark Revised apply to all of it.", 3000); };
+  const selectScene = () => { const [a, b] = sceneRangeOf(activeIndex); selectionAnchor.current = a; setSelection([a, b - 1]); paper.current?.focus(); };
   const clear = () => {
     if (selection) { deleteSelection(); return; }
     const handle = activeHandle(); if (!handle) return;
@@ -806,7 +846,7 @@ export function Editor(props: EditorProps) {
   // ---- Status bar hint (like "[Tab] Character, [Enter] Action") ----
   const hint = (() => {
     if (!active) return "";
-    if (selection) return `${selection[1] - selection[0] + 1} paragraphs selected — Esc to cancel`;
+    if (selection) return `${selection[1] - selection[0] + 1} paragraphs selected — Delete removes, Ctrl+C copies, Esc cancels`;
     const tab = getTabElementType(active, document.elements[activeIndex - 1]);
     const enter = active.text.trim() ? getNextElementType({ currentType: active.type, currentText: active.text, knownCharacters, cursorPosition: 0, isElementEmpty: false }) : "Select Element";
     return `[Tab] ${ELEMENT_LABELS[tab]}, [Enter] ${typeof enter === "string" && enter in ELEMENT_LABELS ? ELEMENT_LABELS[enter as ScreenplayElementType] : enter}`;
@@ -846,7 +886,12 @@ export function Editor(props: EditorProps) {
       style={{ marginLeft: `calc(var(--in) * ${element.type === "page-break" ? 0 : spec.left - 1.5})`, width: element.type === "page-break" ? "100%" : `calc(var(--in) * ${spec.right - spec.left})`, marginTop: `calc(var(--line) * ${before})`,
         textAlign: elementFormat?.align ?? spec.align, ...(spec.caps ? { textTransform: "uppercase" } : {}), fontWeight: spec.style.bold ? 700 : undefined, fontStyle: spec.style.italic ? "italic" : undefined, textDecoration: spec.style.underline ? "underline" : undefined,
         ...(elementFormat?.spacing && elementFormat.spacing > 1 ? { lineHeight: elementFormat.spacing } : spec.spacing > 1 ? { lineHeight: spec.spacing } : {}), ...(presence ? { boxShadow: `-4px 0 0 ${presence.colour}` } : {}) }}
-      onMouseDown={(event) => { if (event.shiftKey && !event.defaultPrevented) { event.preventDefault(); setSelection([Math.min(activeIndex, index), Math.max(activeIndex, index)]); paper.current?.focus(); } else if (selection) setSelection(null); }}>
+      data-index={index}
+      onMouseDown={(event) => {
+        if (event.shiftKey && !event.defaultPrevented) { event.preventDefault(); selectBlocks(selectionAnchor.current ?? activeIndex, index); return; }
+        if (selection) { setSelection(null); selectionAnchor.current = null; }
+        startDragSelect(event, index);
+      }}>
       {sceneNumber && showNumbers && ["left", "both"].includes(projectData.screenplaySettings.sceneNumbers.position) && (projectData.screenplaySettings.sceneNumbers.mode === "manual"
         ? <input className="scene-number-input scene-number-left" aria-label={`Scene number ${index + 1}`} value={sceneNumber} onFocus={() => setActiveIndex(index)} onChange={(event) => updateSceneNumber(index, event.target.value.replace(/#/g, ""))}/>
         : <span className="scene-number-gutter scene-number-left">{sceneNumber}</span>)}
@@ -872,7 +917,15 @@ export function Editor(props: EditorProps) {
       onKeyDown={async (event) => {
         if (!selection || event.target !== paper.current) return;
         const key = event.key.toLowerCase(); const ctrl = event.ctrlKey || event.metaKey;
-        if (event.key === "Escape") { event.preventDefault(); setSelection(null); focusElement(activeIndex); return; }
+        if (event.key === "Escape") { event.preventDefault(); setSelection(null); selectionAnchor.current = null; focusElement(activeIndex); return; }
+        if (event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+          event.preventDefault();
+          const anchor = selectionAnchor.current ?? selection[0];
+          const moving = anchor === selection[0] ? selection[1] : selection[0];
+          selectBlocks(anchor, moving + (event.key === "ArrowDown" ? 1 : -1));
+          return;
+        }
+        if (!event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); const at = event.key === "ArrowDown" ? selection[1] : selection[0]; setSelection(null); selectionAnchor.current = null; focusElement(at); return; }
         if (event.key === "Delete" || event.key === "Backspace") { event.preventDefault(); deleteSelection(); return; }
         if (ctrl && (key === "c" || key === "x")) { event.preventDefault(); await clipboardAction(key === "c" ? "copy" : "cut"); return; }
         if (ctrl && SHORTCUT_TYPES[event.key]) { event.preventDefault(); changeType(SHORTCUT_TYPES[event.key]); }
