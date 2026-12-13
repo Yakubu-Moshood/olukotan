@@ -187,6 +187,8 @@ export interface ProjectData {
   breakdown?: { items: BreakdownItem[] };
   /** Shooting schedule: shoot days, each holding scene ids in shooting order. */
   schedule?: Schedule;
+  /** Shot list and storyboard frames, per scene. */
+  shots?: Shot[];
   productionSnapshots: { createdAt: string; reason: string; screenplay: string }[];
 }
 
@@ -201,6 +203,15 @@ export const defaultScreenplaySettings = (): ScreenplaySettings => ({
   exportDefaults: { format: "pdf", includeTitlePage: true, includeSceneNumbers: true, includePageNumbers: true, includeScriptNotes: false, includeRevisionMarks: false, includeOmittedScenes: false },
 });
 
+/** One planned shot. Its label (12A, 12B…) comes from the scene number and its place in the scene. */
+export interface Shot {
+  id: string; sceneId: string;
+  size?: string; angle?: string; movement?: string; lens?: string; equipment?: string;
+  description?: string; cast?: string; notes?: string;
+  /** Storyboard frame: a small JPEG as a data URL (sketch or reference photo). */
+  image?: string;
+  done?: boolean;
+}
 export interface ShootDay { id: string; sceneIds: string[]; note?: string; callSheet?: CallSheetDay }
 /** What a call sheet needs for one shoot day that the script can't tell us. Times are free text ("06:30"). */
 export interface CallSheetDay {
@@ -243,6 +254,7 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     ...(value?.importSource ? { importSource: value.importSource } : {}),
     ...(value?.breakdown && Array.isArray(value.breakdown.items) ? { breakdown: value.breakdown } : {}),
     ...(value?.schedule && Array.isArray(value.schedule.days) ? { schedule: value.schedule } : {}),
+    ...(Array.isArray(value?.shots) ? { shots: value.shots } : {}),
     ...(["elementStyles", "font", "headerFooter", "moresContinueds", "smartType", "macros", "bookmarks", "voices", "customWords", "pageLayout"] as const)
       .reduce((out, key) => (value && value[key] !== undefined ? { ...out, [key]: value[key] } : out), {} as Partial<ProjectData>),
     productionSnapshots: Array.isArray(value?.productionSnapshots) ? value.productionSnapshots : [],
