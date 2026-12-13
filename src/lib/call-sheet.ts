@@ -2,6 +2,7 @@ import type { CallSheetDay, Schedule } from "../types";
 import { BREAKDOWN_CATEGORIES } from "./breakdown";
 import { formatShootDate, type Board, type BoardDay } from "./schedule";
 import { formatEighths } from "./scene-index";
+import { sortedCrew } from "./contacts";
 
 /**
  * Call sheets: one per shoot day, built from the schedule (scenes, date), the breakdown (cast and
@@ -19,6 +20,8 @@ export interface CallSheetData {
   scenes: CallSheetScene[];
   eighths: number;
   cast: CallSheetCast[];
+  /** Crew from the contact list, with their call (their own time or the crew call). */
+  crew: { id: string; name: string; role: string; department: string; phone: string; call: string }[];
   locations: { set: string; address: string; notes: string }[];
   /** Department needs for the day (props, wardrobe, vehicles…), from the breakdown tags. */
   needs: { label: string; items: string[] }[];
@@ -49,9 +52,10 @@ export function callSheetData(title: string, board: Board, schedule: Schedule, d
     const items = [...new Set(day.strips.flatMap((strip) => strip.sheet.categories.find((entry) => entry.id === category.id)?.entries.map((entry) => entry.item.name) ?? []))];
     return items.length ? [{ label: category.label, items }] : [];
   });
+  const crew = sortedCrew(schedule.crew).filter((member) => member.name.trim()).map((member) => ({ id: member.id, name: member.name, role: member.role ?? "", department: member.department ?? "", phone: member.phone ?? "", call: info.crewCalls?.[member.id] || info.crewCall || "" }));
   const next = board.days[dayIndex + 1];
   return {
-    title, dayNumber: day.number, totalDays: board.days.length, date: formatShootDate(day.date), info, scenes: scenesOf(day), eighths: day.eighths, cast,
+    title, dayNumber: day.number, totalDays: board.days.length, date: formatShootDate(day.date), info, scenes: scenesOf(day), eighths: day.eighths, cast, crew,
     locations: sets.map((set) => ({ set, address: schedule.locations?.[set]?.address ?? "", notes: schedule.locations?.[set]?.notes ?? "" })),
     needs, advance: next ? { dayNumber: next.number, date: formatShootDate(next.date), scenes: scenesOf(next) } : undefined,
   };
@@ -78,12 +82,15 @@ export function callSheetText(data: CallSheetData, production: Schedule["product
       lines.push(`${row.number}. ${row.character}${row.actor ? ` (${row.actor})` : ""}${times ? ` — ${times}` : ""}`);
     }
   }
+  const ownCalls = data.crew.filter((member) => member.call && member.call !== data.info.crewCall);
+  if (ownCalls.length) { lines.push("", "*CREW CALLS*"); for (const member of ownCalls) lines.push(`${member.role || member.department || "Crew"}: ${member.name} — ${member.call}`); }
   if (data.needs.length) { lines.push("", "*REQUIREMENTS*"); for (const need of data.needs) lines.push(`${need.label}: ${need.items.join(", ")}`); }
   if (data.info.notes?.trim()) lines.push("", "*NOTES*", data.info.notes.trim());
   if (production.safety?.trim()) lines.push("", "*SAFETY*", production.safety.trim());
   if (production.hospital?.trim()) lines.push("", `*Nearest hospital:* ${production.hospital.trim()}`);
   const crew = [production.director && `Director: ${production.director}`, production.producer && `Producer: ${production.producer}`, production.firstAd && `1st AD: ${production.firstAd}`].filter(Boolean) as string[];
-  if (crew.length || production.contacts?.trim()) lines.push("", "*CONTACTS*", ...crew, ...(production.contacts?.trim() ? [production.contacts.trim()] : []));
+  const keyCrew = data.crew.filter((member) => member.phone).map((member) => `${member.role || member.department || "Crew"}: ${member.name} ${member.phone}`);
+  if (crew.length || keyCrew.length || production.contacts?.trim()) lines.push("", "*CONTACTS*", ...crew, ...keyCrew, ...(production.contacts?.trim() ? [production.contacts.trim()] : []));
   if (data.advance) {
     lines.push("", `*ADVANCE — Day ${data.advance.dayNumber}*${data.advance.date ? ` · ${data.advance.date}` : ""}`);
     for (const scene of data.advance.scenes) lines.push(`• Sc ${scene.number} · ${scene.heading} · ${scene.pages} pg`);
@@ -94,6 +101,12 @@ export function callSheetText(data: CallSheetData, production: Schedule["product
 /** Updates one shoot day's call-sheet details. */
 export function withCallSheet(schedule: Schedule, dayId: string, patch: Partial<CallSheetDay>): Schedule {
   return { ...schedule, days: schedule.days.map((day) => day.id === dayId ? { ...day, callSheet: { ...day.callSheet, ...patch } } : day) };
+}
+
+export function withCrewCall(schedule: Schedule, dayId: string, crewId: string, value: string): Schedule {
+  const day = schedule.days.find((item) => item.id === dayId);
+  const crewCalls = { ...day?.callSheet?.crewCalls }; if (value) crewCalls[crewId] = value; else delete crewCalls[crewId];
+  return withCallSheet(schedule, dayId, { crewCalls });
 }
 
 export function withCastTime(schedule: Schedule, dayId: string, key: string, field: "pickup" | "makeup" | "onSet", value: string): Schedule {

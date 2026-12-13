@@ -359,7 +359,7 @@
 .cs-form input,.cs-form textarea{font:inherit;font-size:13px;color:#1f1e1b;padding:5px 7px;border:1px solid #d8d4ca;border-radius:5px;width:100%;box-sizing:border-box}
 .cs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:0 8px}
 .cs-cast-form{width:100%;border-collapse:collapse;font-size:12px}.cs-cast-form th{text-align:left;font-weight:600;color:#6b665c;padding:2px}
-.cs-cast-form td{padding:2px;vertical-align:middle}.cs-cast-form td:first-child{color:#7a756b;width:18px}.cs-cast-form td:nth-child(2){font-weight:600;max-width:90px;overflow:hidden;text-overflow:ellipsis}
+.cs-cast-form td{padding:2px;vertical-align:middle}.cs-cast-form td:first-child{color:#7a756b;width:18px}.cs-cast-form td:nth-child(2){font-weight:600}.cs-cast-form td:nth-child(2) small{display:block;font-weight:400;color:#6b665c}
 .cs-cast-form input{padding:3px 4px;font-size:12px}.cs-cast-form .cs-time{width:56px}
 .cs-hint{color:#7a756b;font-size:11.5px;margin:6px 0 0}
 .cs-location{display:grid;gap:4px;margin-top:6px}.cs-location b{font-size:12px}
@@ -379,7 +379,7 @@
   .cs-body{display:block;overflow-y:auto}
   .cs-form{border-right:0;overflow:visible}
   .cs-cast-form thead{display:none}.cs-cast-form tr{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px 0;border-bottom:1px solid #eee}
-  .cs-cast-form td:first-child{display:none}.cs-cast-form td:nth-child(2){grid-column:1/-1;max-width:none}.cs-cast-form td:nth-child(3){grid-column:span 2}
+  .cs-cast-form td:first-child{display:none}.cs-cast-form td:nth-child(2){grid-column:1/-1;max-width:none}
   .cs-cast-form td{padding:0}.cs-cast-form .cs-time{width:100%}
   .cs-preview{overflow-x:auto;padding:8px}
   .cs-page{transform-origin:top left}
@@ -441,3 +441,19 @@
 .pr-card.behind b{color:#8c2f22}.pr-card.ahead b{color:#2e7d32}
 .pr-bar{display:block;height:6px;background:#eee9de;border-radius:3px;margin-top:4px;overflow:hidden}.pr-bar i{display:block;height:100%;background:#2e7d32}
 .pr-page{min-height:0}
+/* Contacts */
+.ct-body{overflow:auto;padding:14px 18px;flex:1}
+.ct-table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #ddd8cc;border-radius:8px;font-size:13px}
+.ct-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#6b665c;padding:8px 6px;border-bottom:1px solid #ddd8cc}
+.ct-table td{padding:4px 6px;border-bottom:1px solid #f0ece3;vertical-align:middle}.ct-cast td:first-child{color:#7a756b;width:24px}
+.ct-table input,.ct-table select{font:inherit;font-size:13px;padding:4px 6px;border:1px solid #d8d4ca;border-radius:5px;width:100%;box-sizing:border-box;min-width:90px;background:#fff}
+.ct-name{font-weight:700;white-space:nowrap}.ct-reach{display:inline-flex;gap:2px}.ct-reach .icon-button{color:#1f7a3d}
+.ct-code{display:inline-flex;align-items:center;gap:2px;font-size:12px;color:#6b665c}.ct-code input{width:48px;font:inherit;font-size:13px;padding:5px 6px;border:1px solid #d8d4ca;border-radius:6px}
+.ct-add{margin-top:10px;display:inline-flex;gap:6px;align-items:center}
+.cs-send{color:#1f7a3d}.cs-send:disabled{color:#c9c3b4}
+.cs-crew-form td:nth-child(2){font-weight:600}.cs-crew-form td:nth-child(2) small{display:block;font-weight:400;color:#6b665c}
+@media (max-width: 760px){
+  .ct-table thead{display:none}.ct-table,.ct-table tbody{display:block;border:0;background:none}
+  .ct-table tr{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#fff;border:1px solid #ddd8cc;border-radius:8px;padding:8px;margin-bottom:8px}
+  .ct-table td{border:0;padding:0}.ct-cast td:first-child{display:none}
+}
