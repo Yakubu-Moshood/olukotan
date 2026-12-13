@@ -4,20 +4,9 @@ import type { SceneBreakdown } from "../lib/breakdown";
 import { callSheetData, callSheetText, withCallSheet, withCastTime, type CallSheetData } from "../lib/call-sheet";
 import { buildBoard, emptySchedule } from "../lib/schedule";
 import { formatEighths } from "../lib/scene-index";
+import { printNode } from "../lib/print-node";
 import { openExternal } from "../platform";
 import type { CallSheetDay, CallSheetProduction, Schedule } from "../types";
-
-/** Prints only the call sheet page (the system dialog also offers Save as PDF). */
-function printNode(node: HTMLElement) {
-  const root = document.createElement("div"); root.id = "cs-print-root"; root.append(node.cloneNode(true));
-  const style = document.createElement("style");
-  style.textContent = "@page { size: A4; margin: 10mm } @media print { body > *:not(#cs-print-root) { display: none !important } #cs-print-root { display: block !important } #cs-print-root .cs-page { box-shadow: none; margin: 0; width: auto; min-height: 0; padding: 0 } } #cs-print-root { display: none }";
-  document.head.append(style); document.body.append(root);
-  const cleanup = () => { root.remove(); style.remove(); window.removeEventListener("afterprint", cleanup); };
-  window.addEventListener("afterprint", cleanup);
-  window.print();
-  setTimeout(cleanup, 60_000);
-}
 
 export function CallSheetView({ sheets, schedule, title, onChange, onOpenStripboard, onNotice, readOnly }: {
   sheets: SceneBreakdown[]; schedule?: Schedule; title: string; onChange(schedule: Schedule): void; onOpenStripboard(): void; onNotice(text: string): void; readOnly?: boolean;
