@@ -237,7 +237,11 @@ export interface CallSheetProduction { company?: string; director?: string; prod
   /** Country code used for local phone numbers when opening WhatsApp, e.g. "234" (Nigeria) or "44" (UK). */
   countryCode?: string }
 /** A crew member on the production's contact list. */
-export interface CrewMember { id: string; name: string; role?: string; department?: string; phone?: string; email?: string; notes?: string }
+export interface CrewMember { id: string; name: string; role?: string; department?: string; phone?: string; email?: string; notes?: string; /** Day rate, in the budget's currency. */ rate?: number }
+export type BudgetUnit = "day" | "week" | "flat" | "item";
+/** A budget line typed in by hand (catering, equipment hire, post-production…). */
+export interface BudgetLine { id: string; group: string; description: string; rate?: number; unit?: BudgetUnit; quantity?: number }
+export interface Budget { currency?: string; contingency?: number; lines?: BudgetLine[] }
 export interface Schedule {
   days: ShootDay[];
   /** First shoot day, as YYYY-MM-DD. */
@@ -248,15 +252,16 @@ export interface Schedule {
   eighthsPerDay?: number;
   production?: CallSheetProduction;
   /** Address and notes per set (as shown on the stripboard). */
-  locations?: Record<string, { address?: string; notes?: string }>;
+  locations?: Record<string, { address?: string; notes?: string; /** Location fee per shoot day. */ rate?: number }>;
   /** Actor and phone per character (upper case). */
-  actors?: Record<string, { actor?: string; phone?: string; email?: string; notes?: string }>;
+  actors?: Record<string, { actor?: string; phone?: string; email?: string; notes?: string; /** Day rate. */ rate?: number }>;
   /** Crew contact list. */
   crew?: CrewMember[];
+  budget?: Budget;
 }
 
 /** A breakdown item, e.g. a prop or a costume. Tags in the script text point at its id. */
-export interface BreakdownItem { id: string; category: string; name: string; notes?: string }
+export interface BreakdownItem { id: string; category: string; name: string; notes?: string; /** Cost for the budget: per shoot day it is needed, or once. */ rate?: number; rateUnit?: "day" | "flat" }
 
 export const defaultProjectData = (): ProjectData => ({ schemaVersion: 1, screenplaySettings: defaultScreenplaySettings(), scenes: [], revisionSets: [], beats: [], pageLock: { locked: false, pageStarts: [] }, productionSnapshots: [] });
 
