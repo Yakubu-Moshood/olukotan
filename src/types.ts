@@ -229,9 +229,15 @@ export interface CallSheetDay {
   weather?: string; sunrise?: string; sunset?: string; notes?: string;
   /** Per character (upper case): pick-up, make-up and on-set times. */
   cast?: Record<string, { pickup?: string; makeup?: string; onSet?: string }>;
+  /** Per crew member (id): a call time different from the crew call. */
+  crewCalls?: Record<string, string>;
 }
 /** Production details printed on every call sheet. */
-export interface CallSheetProduction { company?: string; director?: string; producer?: string; firstAd?: string; contacts?: string; hospital?: string; safety?: string }
+export interface CallSheetProduction { company?: string; director?: string; producer?: string; firstAd?: string; contacts?: string; hospital?: string; safety?: string;
+  /** Country code used for local phone numbers when opening WhatsApp, e.g. "234" (Nigeria) or "44" (UK). */
+  countryCode?: string }
+/** A crew member on the production's contact list. */
+export interface CrewMember { id: string; name: string; role?: string; department?: string; phone?: string; email?: string; notes?: string }
 export interface Schedule {
   days: ShootDay[];
   /** First shoot day, as YYYY-MM-DD. */
@@ -244,7 +250,9 @@ export interface Schedule {
   /** Address and notes per set (as shown on the stripboard). */
   locations?: Record<string, { address?: string; notes?: string }>;
   /** Actor and phone per character (upper case). */
-  actors?: Record<string, { actor?: string; phone?: string }>;
+  actors?: Record<string, { actor?: string; phone?: string; email?: string; notes?: string }>;
+  /** Crew contact list. */
+  crew?: CrewMember[];
 }
 
 /** A breakdown item, e.g. a prop or a costume. Tags in the script text point at its id. */

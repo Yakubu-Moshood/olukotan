@@ -1,15 +1,16 @@
 import { Copy, MessageCircle, Printer, Share2 } from "lucide-react";
 import { useMemo, useRef, useState, type Ref } from "react";
 import type { SceneBreakdown } from "../lib/breakdown";
-import { callSheetData, callSheetText, withCallSheet, withCastTime, type CallSheetData } from "../lib/call-sheet";
+import { callSheetData, callSheetText, withCallSheet, withCastTime, withCrewCall, type CallSheetData } from "../lib/call-sheet";
+import { callMessage, whatsappLink, whatsappNumber } from "../lib/contacts";
 import { buildBoard, emptySchedule } from "../lib/schedule";
 import { formatEighths } from "../lib/scene-index";
 import { printNode } from "../lib/print-node";
 import { openExternal } from "../platform";
 import type { CallSheetDay, CallSheetProduction, Schedule } from "../types";
 
-export function CallSheetView({ sheets, schedule, title, onChange, onOpenStripboard, onNotice, readOnly }: {
-  sheets: SceneBreakdown[]; schedule?: Schedule; title: string; onChange(schedule: Schedule): void; onOpenStripboard(): void; onNotice(text: string): void; readOnly?: boolean;
+export function CallSheetView({ sheets, schedule, title, onChange, onOpenStripboard, onOpenContacts, onNotice, readOnly }: {
+  sheets: SceneBreakdown[]; schedule?: Schedule; title: string; onChange(schedule: Schedule): void; onOpenStripboard(): void; onOpenContacts(): void; onNotice(text: string): void; readOnly?: boolean;
 }) {
   const current = schedule ?? emptySchedule();
   const board = useMemo(() => buildBoard(sheets, schedule), [sheets, schedule]);
@@ -24,12 +25,18 @@ export function CallSheetView({ sheets, schedule, title, onChange, onOpenStripbo
   const dayId = board.days[index].day.id;
   const setDay = (patch: Partial<CallSheetDay>) => onChange(withCallSheet(current, dayId, patch));
   const setProduction = (patch: Partial<CallSheetProduction>) => onChange({ ...current, production: { ...current.production, ...patch } });
-  const setActor = (key: string, patch: { actor?: string; phone?: string }) => onChange({ ...current, actors: { ...current.actors, [key]: { ...current.actors?.[key], ...patch } } });
   const setLocation = (set: string, patch: { address?: string; notes?: string }) => onChange({ ...current, locations: { ...current.locations, [set]: { ...current.locations?.[set], ...patch } } });
   const text = () => callSheetText(data, current.production);
   const whatsapp = () => void openExternal(`https://wa.me/?text=${encodeURIComponent(text())}`);
   const share = async () => { try { await navigator.share({ title: `${title} — Call Sheet Day ${data.dayNumber}`, text: text() }); } catch { /* cancelled */ } };
   const copy = async () => { try { await navigator.clipboard.writeText(text()); onNotice("Call sheet copied. Paste it into WhatsApp, email or a text."); } catch { onNotice("Couldn't copy; use Share to WhatsApp instead."); } };
+  const code = current.production?.countryCode;
+  const send = (phone: string, name: string, role: string, times: [string, string | undefined][]) => {
+    if (!whatsappNumber(phone, code)) { onNotice(`Add a phone number for ${name} in Contacts first.`); return; }
+    void openExternal(whatsappLink(callMessage(title, board, current, index, { name, role, times }), phone, code));
+  };
+  const sendButton = (phone: string, name: string, role: string, times: [string, string | undefined][]) =>
+    <button type="button" className="icon-button cs-send" disabled={!phone} title={phone ? `Send ${name} their call on WhatsApp` : "No phone number in Contacts"} aria-label={`Send ${name || role} their call on WhatsApp`} onClick={() => send(phone, name, role, times)}><MessageCircle size={15}/></button>;
   const field = (label: string, key: keyof CallSheetDay, placeholder = "") => <label>{label}<input value={(data.info[key] as string) ?? ""} placeholder={placeholder} disabled={readOnly} onChange={(event) => setDay({ [key]: event.target.value || undefined })}/></label>;
   const prod = (label: string, key: keyof CallSheetProduction, area = false) => <label>{label}{area
     ? <textarea rows={3} value={current.production?.[key] ?? ""} disabled={readOnly} onChange={(event) => setProduction({ [key]: event.target.value || undefined })}/>
@@ -55,16 +62,23 @@ export function CallSheetView({ sheets, schedule, title, onChange, onOpenStripbo
             {field("Weather", "weather", "Sunny, 31°C")}{field("Sunrise", "sunrise", "06:45")}{field("Sunset", "sunset", "18:50")}</div>
         </fieldset>
         <fieldset><legend>Cast</legend>
-          {data.cast.length ? <table className="cs-cast-form"><thead><tr><th>#</th><th>Character</th><th>Actor</th><th>Phone</th><th>Pick-up</th><th>Make-up</th><th>On set</th></tr></thead><tbody>
+          {data.cast.length ? <table className="cs-cast-form"><thead><tr><th>#</th><th>Character</th><th>Pick-up</th><th>Make-up</th><th>On set</th><th/></tr></thead><tbody>
             {data.cast.map((row) => <tr key={row.key}>
-              <td>{row.number}</td><td>{row.character}</td>
-              <td><input aria-label={`Actor playing ${row.character}`} value={row.actor} placeholder="Actor" disabled={readOnly} onChange={(event) => setActor(row.key, { actor: event.target.value || undefined })}/></td>
-              <td><input aria-label={`Phone for ${row.character}`} value={row.phone} placeholder="Phone" disabled={readOnly} inputMode="tel" onChange={(event) => setActor(row.key, { phone: event.target.value || undefined })}/></td>
+              <td>{row.number}</td><td>{row.character}{row.actor && <small>{row.actor}</small>}</td>
               {(["pickup", "makeup", "onSet"] as const).map((key) => <td key={key}><input aria-label={`${key === "onSet" ? "On set" : key === "makeup" ? "Make-up" : "Pick-up"} for ${row.character}`} className="cs-time" value={row[key]} placeholder={key === "onSet" ? "On set" : key === "makeup" ? "Make-up" : "Pick-up"} disabled={readOnly}
                 onChange={(event) => onChange(withCastTime(current, dayId, row.key, key, event.target.value))}/></td>)}
+              <td>{sendButton(row.phone, row.actor || row.character, row.character, [["pick-up", row.pickup], ["make-up", row.makeup], ["on set", row.onSet]])}</td>
             </tr>)}
           </tbody></table> : <p className="bd-empty">No speaking cast in these scenes.</p>}
-          <p className="cs-hint">Actors and phone numbers are kept for every day; times are for this day only.</p>
+          <p className="cs-hint">Times are for this day only. The green button sends that person their call on WhatsApp. Actor names and phone numbers are in <button type="button" className="link-button" onClick={onOpenContacts}>Contacts</button>.</p>
+        </fieldset>
+        <fieldset><legend>Crew</legend>
+          {data.crew.length ? <table className="cs-cast-form cs-crew-form"><tbody>{data.crew.map((member) => <tr key={member.id}>
+            <td/><td>{member.role || member.department || "Crew"}<small>{member.name}</small></td>
+            <td><input aria-label={`Call for ${member.name}`} className="cs-time" placeholder={data.info.crewCall || "Call"} value={data.info.crewCalls?.[member.id] ?? ""} disabled={readOnly} onChange={(event) => onChange(withCrewCall(current, dayId, member.id, event.target.value))}/></td>
+            <td>{sendButton(member.phone, member.name, member.role || member.department, [["call", member.call]])}</td>
+          </tr>)}</tbody></table> : <p className="bd-empty">No crew in Contacts yet.</p>}
+          <p className="cs-hint">Everyone gets the crew call unless you give them their own. <button type="button" className="link-button" onClick={onOpenContacts}>Edit contacts</button></p>
         </fieldset>
         <fieldset><legend>Locations</legend>
           {data.locations.map((location) => <div key={location.set} className="cs-location"><b>{location.set}</b>
@@ -112,6 +126,9 @@ function CallSheetPage({ data, production, ref }: { data: CallSheetData; product
     </tbody></table>
     {data.cast.length > 0 && <table className="cs-table"><thead><tr><th>#</th><th>Character</th><th>Cast</th><th>Phone</th><th>Pick-up</th><th>Make-up</th><th>On set</th></tr></thead><tbody>
       {data.cast.map((row) => <tr key={row.key}><td>{row.number}</td><td>{row.character}</td><td>{row.actor}</td><td>{row.phone}</td><td>{row.pickup}</td><td>{row.makeup}</td><td>{row.onSet}</td></tr>)}
+    </tbody></table>}
+    {data.crew.length > 0 && <table className="cs-table"><thead><tr><th>Role</th><th>Crew</th><th>Phone</th><th>Call</th></tr></thead><tbody>
+      {data.crew.map((member) => <tr key={member.id}><td>{member.role || member.department}</td><td>{member.name}</td><td>{member.phone}</td><td>{member.call}</td></tr>)}
     </tbody></table>}
     {data.needs.length > 0 && <section className="cs-box cs-needs"><h2>Requirements</h2>{data.needs.map((need) => <p key={need.label}><b>{need.label}:</b> {need.items.join(", ")}</p>)}</section>}
     {(info.notes || production.safety) && <section className="cs-box">{info.notes && <><h2>Notes</h2><p className="cs-pre">{info.notes}</p></>}{production.safety && <><h2>Safety</h2><p className="cs-pre">{production.safety}</p></>}</section>}

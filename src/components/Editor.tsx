@@ -42,6 +42,8 @@ import { StripboardView } from "./StripboardView";
 import { CallSheetView } from "./CallSheetView";
 import { ShotListView } from "./ShotListView";
 import { ProductionReportView } from "./ProductionReportView";
+import { ContactsView } from "./ContactsView";
+import { contactsCsv } from "../lib/contacts";
 import { shotListCsv } from "../lib/shots";
 import { buildBoard, scheduleCsv } from "../lib/schedule";
 import { AiSettingsDialog, TagDialog } from "./dialogs/BreakdownDialogs";
@@ -96,7 +98,7 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "beats" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report">("script");
+  const [view, setView] = useState<"script" | "cards" | "beats" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts">("script");
   // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
   const [showTags, setShowTags] = useState(true);
   const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);
@@ -479,7 +481,7 @@ export function Editor(props: EditorProps) {
     const next = untagAt(document, activeIndex, handle.selectionStart);
     if (next !== document) commitDocument(next, { index: activeIndex, cursor: handle.selectionStart }, true);
   };
-  const breakdownSheets = useMemo(() => view === "breakdown" || view === "stripboard" || view === "callsheet" || view === "report" ? sceneBreakdowns(document, projectData, layout) : [], [view, document, projectData, layout]);
+  const breakdownSheets = useMemo(() => view === "breakdown" || view === "stripboard" || view === "callsheet" || view === "report" || view === "contacts" ? sceneBreakdowns(document, projectData, layout) : [], [view, document, projectData, layout]);
   const exportBreakdown = async () => {
     const csv = "\ufeff" + breakdownCsv(breakdownSheets.length ? breakdownSheets : sceneBreakdowns(document, projectData, layout));
     try { const path = await saveFileAs(`${safeTitle} - Breakdown.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Breakdown saved to ${path}`); }
@@ -494,6 +496,11 @@ export function Editor(props: EditorProps) {
     const csv = "\ufeff" + shotListCsv(sceneRows, projectData.shots);
     try { const path = await saveFileAs(`${safeTitle} - Shot List.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Shot list saved to ${path}`); }
     catch (error) { setNotice(`Couldn't save the shot list: ${error instanceof Error ? error.message : String(error)}`); }
+  };
+  const exportContacts = async () => {
+    const csv = "\ufeff" + contactsCsv(buildBoard(breakdownSheets.length ? breakdownSheets : sceneBreakdowns(document, projectData, layout), projectData.schedule), projectData.schedule ?? { days: [] });
+    try { const path = await saveFileAs(`${safeTitle} - Contacts.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Contacts saved to ${path}`); }
+    catch (error) { setNotice(`Couldn't save the contacts: ${error instanceof Error ? error.message : String(error)}`); }
   };
   const clearSchedule = (clear: () => void) => setConfirm({ title: "Clear Schedule", message: "Take every scene off its shoot day and remove the shoot days? The board's Undo button brings them back.", confirmLabel: "Clear", danger: true, onConfirm: clear });
   // AI tag suggestions (the key stays on this device; see lib/ai-breakdown.ts).
@@ -811,7 +818,8 @@ export function Editor(props: EditorProps) {
       { id: "view.stripboard", label: "Stripboard", checked: view === "stripboard", run: () => setView("stripboard") },
       { id: "view.callsheet", label: "Call Sheet", checked: view === "callsheet", run: () => setView("callsheet") },
       { id: "view.shots", label: "Shot List & Storyboard", checked: view === "shots", run: () => setView("shots") },
-      { id: "view.report", label: "Production Report", checked: view === "report", run: () => setView("report") }, "separator",
+      { id: "view.report", label: "Production Report", checked: view === "report", run: () => setView("report") },
+      { id: "view.contacts", label: "Contacts", checked: view === "contacts", run: () => setView("contacts") }, "separator",
       { id: "view.toolbar", label: "Toolbar", checked: toolbarPrefs.showToolbar, run: () => toggleToolbarPref("showToolbar") },
       { id: "view.ruler", label: "Ruler", checked: toolbarPrefs.showRuler, run: () => toggleToolbarPref("showRuler") },
       { id: "view.status", label: "Status Bar", checked: toolbarPrefs.showStatusBar, run: () => toggleToolbarPref("showStatusBar") },
@@ -883,6 +891,7 @@ export function Editor(props: EditorProps) {
         { id: "prod.stripboard", label: "Stripboard", run: () => setView("stripboard") },
         { id: "prod.callsheet", label: "Call Sheets", run: () => setView("callsheet") },
         { id: "prod.report", label: "Production Report", run: () => setView("report") },
+        { id: "prod.contacts", label: "Cast & Crew Contacts", run: () => setView("contacts") },
         { id: "prod.exportSchedule", label: "Export Schedule (CSV)…", run: () => void exportSchedule() },
       ] },
       { id: "prod.shots", label: "Shot List", submenu: [
@@ -1065,11 +1074,12 @@ export function Editor(props: EditorProps) {
         {view === "stripboard" && <StripboardView sheets={breakdownSheets} schedule={projectData.schedule} readOnly={project.readOnly} onChange={(schedule) => commitData({ ...projectData, schedule })}
           onJump={(index) => focusElement(index)} onExport={() => void exportSchedule()} onClear={clearSchedule}/>}
         {view === "callsheet" && <CallSheetView sheets={breakdownSheets} schedule={projectData.schedule} title={project.manifest.title} readOnly={project.readOnly}
-          onChange={(schedule) => commitData({ ...projectData, schedule })} onOpenStripboard={() => setView("stripboard")} onNotice={(text) => setNotice(text, 3000)}/>}
+          onChange={(schedule) => commitData({ ...projectData, schedule })} onOpenStripboard={() => setView("stripboard")} onOpenContacts={() => setView("contacts")} onNotice={(text) => setNotice(text, 3000)}/>}
         {view === "shots" && <ShotListView rows={sceneRows} shots={projectData.shots} readOnly={project.readOnly} onChange={(shots) => commitData({ ...projectData, shots })}
           onJump={(index) => focusElement(index)} onExport={() => void exportShotList()} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "report" && <ProductionReportView sheets={breakdownSheets} schedule={projectData.schedule} shots={projectData.shots} title={project.manifest.title} readOnly={project.readOnly}
           onChange={(schedule) => commitData({ ...projectData, schedule })} onOpenStripboard={() => setView("stripboard")} onNotice={(text) => setNotice(text, 3500)}/>}
+        {view === "contacts" && <ContactsView sheets={breakdownSheets} schedule={projectData.schedule} readOnly={project.readOnly} onChange={(schedule) => commitData({ ...projectData, schedule })} onExport={() => void exportContacts()}/>}
         {view === "beats" && <BeatBoard beats={projectData.beats} scenes={sceneRows} onChange={updateBeats} onCreateScene={(beat) => insertScenesFromBeats([beat])} onJump={jumpToScene}/>}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}
       </main>
