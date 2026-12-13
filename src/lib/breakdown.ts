@@ -2,6 +2,7 @@ import type { BreakdownItem, ProjectData } from "../types";
 import type { Layout } from "./pagination";
 import { visibleText } from "./rich-text";
 import { sceneIndex, type SceneRow } from "./scene-index";
+import { assignStoryDays, type StoryDay } from "./story-days";
 import type { ScreenplayDocument, ScreenplayElement } from "./screenplay-elements";
 
 /**
@@ -80,6 +81,7 @@ export interface SceneBreakdownEntry { item: BreakdownItem; mentions: number; au
 export interface SceneBreakdown {
   scene: SceneRow;
   dayNight: string;
+  storyDay?: StoryDay;
   /** Entries by category id, in category order; cast includes speaking characters from cues. */
   categories: { id: BreakdownCategoryId; label: string; colour: string; entries: SceneBreakdownEntry[] }[];
 }
@@ -94,7 +96,9 @@ const dayNightOf = (time?: string) => {
 /** One breakdown sheet per scene. */
 export function sceneBreakdowns(document: ScreenplayDocument, projectData: ProjectData, layout?: Layout): SceneBreakdown[] {
   const items = new Map(breakdownItems(projectData).map((item) => [item.id, item]));
-  return sceneIndex(document, projectData, layout).map((scene) => {
+  const rows = sceneIndex(document, projectData, layout);
+  const days = assignStoryDays(rows, projectData.scenes);
+  return rows.map((scene) => {
     const counts = new Map<string, number>();
     for (const element of document.elements.slice(scene.elementIndex, scene.endIndex)) for (const [, , id] of element.metadata?.tags ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
     const byCategory = new Map<string, SceneBreakdownEntry[]>();
@@ -104,7 +108,7 @@ export function sceneBreakdowns(document: ScreenplayDocument, projectData: Proje
     for (const name of scene.characters) if (!cast.some((entry) => entry.item.name.toLocaleUpperCase("en-GB") === name.toLocaleUpperCase("en-GB"))) cast.push({ item: { id: `cue:${name}`, category: "cast", name }, mentions: 0, auto: true });
     if (cast.length) byCategory.set("cast", cast);
     return {
-      scene, dayNight: dayNightOf(scene.timeOfDay),
+      scene, dayNight: dayNightOf(scene.timeOfDay), storyDay: days.get(scene.sceneId),
       categories: BREAKDOWN_CATEGORIES.map((category) => ({ id: category.id, label: category.label, colour: category.colour, entries: (byCategory.get(category.id) ?? []).sort((a, b) => a.item.name.localeCompare(b.item.name)) })).filter((category) => category.entries.length),
     };
   });
@@ -125,8 +129,8 @@ const csvCell = (value: unknown) => { const text = String(value ?? ""); return /
 
 /** Breakdown sheets as a spreadsheet: one row per scene, one column per category. */
 export function breakdownCsv(sheets: SceneBreakdown[]): string {
-  const header = ["Scene", "Heading", "INT/EXT", "Day/Night", "Page", "Length", ...BREAKDOWN_CATEGORIES.map((category) => category.label)];
-  const rows = sheets.map((sheet) => [sheet.scene.number ?? sheet.scene.ordinal, sheet.scene.heading, sheet.scene.intExt ?? "", sheet.dayNight, sheet.scene.page ?? "", sheet.scene.length,
+  const header = ["Scene", "Heading", "INT/EXT", "Day/Night", "Story Day", "Page", "Length", ...BREAKDOWN_CATEGORIES.map((category) => category.label)];
+  const rows = sheets.map((sheet) => [sheet.scene.number ?? sheet.scene.ordinal, sheet.scene.heading, sheet.scene.intExt ?? "", sheet.dayNight, sheet.storyDay?.label ?? "", sheet.scene.page ?? "", sheet.scene.length,
     ...BREAKDOWN_CATEGORIES.map((category) => sheet.categories.find((entry) => entry.id === category.id)?.entries.map((entry) => entry.item.name).join("; ") ?? "")]);
   return [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }
