@@ -21,6 +21,7 @@
     "@tauri-apps/api": "^2.8.0",
     "@tauri-apps/plugin-dialog": "^2.4.0",
     "dictionary-en-gb": "^3.0.0",
+    "html-to-image": "^1.11.13",
     "lucide-react": "^0.468.0",
     "nspell": "^2.1.5",
     "pdf-lib": "^1.17.1",
