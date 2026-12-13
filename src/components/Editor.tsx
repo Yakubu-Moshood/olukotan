@@ -1010,7 +1010,8 @@ export function Editor(props: EditorProps) {
       {showChrome && showNavigator && <aside className="left-sidebar fd-nav"><div className="panel-heading"><span>Navigator</span><span className="hint">{sceneRows.length} scenes · {pages} pp</span></div><Navigator rows={sceneRows} activeSceneId={activeScene?.metadata?.sceneId} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/></aside>}
       <main className={`writing-area fd-main split-${split}`}>
         {view === "cards" && <IndexCards rows={sceneRows} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/>}
-        {view === "breakdown" && <BreakdownView sheets={breakdownSheets} onJump={(index) => focusElement(index)} onExport={() => void exportBreakdown()}
+        {view === "breakdown" && <BreakdownView sheets={breakdownSheets} onJump={(index) => focusElement(index)} onExport={() => void exportBreakdown()} readOnly={project.readOnly}
+          onSetStoryDay={(sceneId, label) => updateScene(sceneId, { storyDay: label })}
           onDeleteItem={(id) => { const result = deleteItem(document, projectData, id); commitDocument(result.document, undefined, true, result.projectData); }}/>}
         {view === "beats" && <BeatBoard beats={projectData.beats} scenes={sceneRows} onChange={updateBeats} onCreateScene={(beat) => insertScenesFromBeats([beat])} onJump={jumpToScene}/>}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}

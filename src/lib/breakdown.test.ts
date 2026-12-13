@@ -32,7 +32,7 @@ describe("script breakdown", () => {
     expect(names(1)).toEqual({ props: ["umbrella"], vehicles: ["Danfo bus"] });
     expect(elementsList(sheets).map((row) => `${row.item.name}: ${row.scenes.join(",")}`)).toEqual(["BISI: 1", "umbrella: 1,2", "wheelbarrow: 1", "Danfo bus: 1,2"]);
     const csv = breakdownCsv(sheets).split("\r\n");
-    expect(csv[0].startsWith("Scene,Heading,INT/EXT,Day/Night,Page,Length,Cast")).toBe(true);
+    expect(csv[0].startsWith("Scene,Heading,INT/EXT,Day/Night,Story Day,Page,Length,Cast")).toBe(true);
     expect(csv[1]).toContain("umbrella; wheelbarrow");
   });
 

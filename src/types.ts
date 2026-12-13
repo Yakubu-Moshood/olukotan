@@ -98,6 +98,8 @@ export interface SceneMetadata {
   colour?: string;
   tags?: string[];
   omitted?: boolean;
+  /** Story day set by hand ("Day 3", "Night 1", "Flashback"); otherwise worked out from the headings. */
+  storyDay?: string;
 }
 
 export interface RevisionSet {
