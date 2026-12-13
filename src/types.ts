@@ -185,6 +185,8 @@ export interface ProjectData {
   importSource?: { format: "fdx" | "fountain"; fileName: string; importedAt: string; fdxTemplate?: string };
   /** Script breakdown: items (props, wardrobe, extras…) tagged on the script text. */
   breakdown?: { items: BreakdownItem[] };
+  /** Shooting schedule: shoot days, each holding scene ids in shooting order. */
+  schedule?: Schedule;
   productionSnapshots: { createdAt: string; reason: string; screenplay: string }[];
 }
 
@@ -198,6 +200,17 @@ export const defaultScreenplaySettings = (): ScreenplaySettings => ({
   pagination: { pageSize: "A4", viewMode: "page", sceneHeadingSpacing: 2 },
   exportDefaults: { format: "pdf", includeTitlePage: true, includeSceneNumbers: true, includePageNumbers: true, includeScriptNotes: false, includeRevisionMarks: false, includeOmittedScenes: false },
 });
+
+export interface ShootDay { id: string; sceneIds: string[]; note?: string }
+export interface Schedule {
+  days: ShootDay[];
+  /** First shoot day, as YYYY-MM-DD. */
+  startDate?: string;
+  /** Days of the week with no shooting (0 = Sunday … 6 = Saturday). */
+  daysOff?: number[];
+  /** Target pages per shoot day for auto-schedule, in eighths. */
+  eighthsPerDay?: number;
+}
 
 /** A breakdown item, e.g. a prop or a costume. Tags in the script text point at its id. */
 export interface BreakdownItem { id: string; category: string; name: string; notes?: string }
@@ -215,6 +228,7 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     pageLock: value?.pageLock && Array.isArray(value.pageLock.pageStarts) ? value.pageLock : { locked: false, pageStarts: [] },
     ...(value?.importSource ? { importSource: value.importSource } : {}),
     ...(value?.breakdown && Array.isArray(value.breakdown.items) ? { breakdown: value.breakdown } : {}),
+    ...(value?.schedule && Array.isArray(value.schedule.days) ? { schedule: value.schedule } : {}),
     ...(["elementStyles", "font", "headerFooter", "moresContinueds", "smartType", "macros", "bookmarks", "voices", "customWords", "pageLayout"] as const)
       .reduce((out, key) => (value && value[key] !== undefined ? { ...out, [key]: value[key] } : out), {} as Partial<ProjectData>),
     productionSnapshots: Array.isArray(value?.productionSnapshots) ? value.productionSnapshots : [],

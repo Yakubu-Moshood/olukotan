@@ -38,6 +38,8 @@ import { backupArchive, backupFileName } from "../lib/backup";
 import { checkForUpdate } from "../lib/updates";
 import { breakdownCsv, breakdownItems, categoryOf, deleteItem, sceneBreakdowns, tagAt, tagText, untagAt, type BreakdownCategoryId } from "../lib/breakdown";
 import { BreakdownView } from "./BreakdownView";
+import { StripboardView } from "./StripboardView";
+import { buildBoard, scheduleCsv } from "../lib/schedule";
 import { TagDialog } from "./dialogs/BreakdownDialogs";
 import { printPdf } from "../lib/print";
 import { appVersion, closeAppWindow, openExternal, platform, saveFileAs, setWindowTitle, toggleFullscreen } from "../platform";
@@ -89,7 +91,7 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "beats" | "breakdown">("script");
+  const [view, setView] = useState<"script" | "cards" | "beats" | "breakdown" | "stripboard">("script");
   // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
   const [showTags, setShowTags] = useState(true);
   const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);
@@ -472,12 +474,18 @@ export function Editor(props: EditorProps) {
     const next = untagAt(document, activeIndex, handle.selectionStart);
     if (next !== document) commitDocument(next, { index: activeIndex, cursor: handle.selectionStart }, true);
   };
-  const breakdownSheets = useMemo(() => view === "breakdown" ? sceneBreakdowns(document, projectData, layout) : [], [view, document, projectData, layout]);
+  const breakdownSheets = useMemo(() => view === "breakdown" || view === "stripboard" ? sceneBreakdowns(document, projectData, layout) : [], [view, document, projectData, layout]);
   const exportBreakdown = async () => {
     const csv = "\ufeff" + breakdownCsv(breakdownSheets.length ? breakdownSheets : sceneBreakdowns(document, projectData, layout));
     try { const path = await saveFileAs(`${safeTitle} - Breakdown.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Breakdown saved to ${path}`); }
     catch (error) { setNotice(`Couldn't save the breakdown: ${error instanceof Error ? error.message : String(error)}`); }
   };
+  const exportSchedule = async () => {
+    const csv = "\ufeff" + scheduleCsv(buildBoard(breakdownSheets.length ? breakdownSheets : sceneBreakdowns(document, projectData, layout), projectData.schedule));
+    try { const path = await saveFileAs(`${safeTitle} - Schedule.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Schedule saved to ${path}`); }
+    catch (error) { setNotice(`Couldn't save the schedule: ${error instanceof Error ? error.message : String(error)}`); }
+  };
+  const clearSchedule = (clear: () => void) => setConfirm({ title: "Clear Schedule", message: "Take every scene off its shoot day and remove the shoot days? The board's Undo button brings them back.", confirmLabel: "Clear", danger: true, onConfirm: clear });
   const itemsById = useMemo(() => new Map(breakdownItems(projectData).map((item) => [item.id, item])), [projectData]);
   const lineTags = (element: ScreenplayElement) => showTags && element.metadata?.tags?.length
     ? element.metadata.tags.flatMap(([start, end, id]) => { const item = itemsById.get(id); return item ? [{ start, end, colour: categoryOf(item.category).colour, name: `${categoryOf(item.category).label}: ${item.name}` }] : []; })
@@ -774,7 +782,8 @@ export function Editor(props: EditorProps) {
       { id: "view.script", label: "Script", checked: view === "script", run: () => setView("script") },
       { id: "view.cards", label: "Index Cards", checked: view === "cards", run: () => setView("cards") },
       { id: "view.beats", label: "Beat Board", checked: view === "beats", run: () => setView("beats") },
-      { id: "view.breakdown", label: "Breakdown", checked: view === "breakdown", run: () => setView("breakdown") }, "separator",
+      { id: "view.breakdown", label: "Breakdown", checked: view === "breakdown", run: () => setView("breakdown") },
+      { id: "view.stripboard", label: "Stripboard", checked: view === "stripboard", run: () => setView("stripboard") }, "separator",
       { id: "view.toolbar", label: "Toolbar", checked: toolbarPrefs.showToolbar, run: () => toggleToolbarPref("showToolbar") },
       { id: "view.ruler", label: "Ruler", checked: toolbarPrefs.showRuler, run: () => toggleToolbarPref("showRuler") },
       { id: "view.status", label: "Status Bar", checked: toolbarPrefs.showStatusBar, run: () => toggleToolbarPref("showStatusBar") },
@@ -840,6 +849,10 @@ export function Editor(props: EditorProps) {
         { id: "prod.breakdownView", label: "Breakdown Sheets", run: () => setView("breakdown") },
         { id: "prod.showTags", label: "Show Tags in Script", checked: showTags, run: () => setShowTags(!showTags) },
         { id: "prod.exportBreakdown", label: "Export Breakdown (CSV)…", run: () => void exportBreakdown() },
+      ] },
+      { id: "prod.schedule", label: "Schedule", submenu: [
+        { id: "prod.stripboard", label: "Stripboard", run: () => setView("stripboard") },
+        { id: "prod.exportSchedule", label: "Export Schedule (CSV)…", run: () => void exportSchedule() },
       ] }, "separator",
       { id: "prod.sceneNumbers", label: "Scene Numbers…", run: () => setDialog("sceneNumbers") },
       { id: "prod.editSceneNumber", label: "Edit Scene Number…", shortcut: "Ctrl+Shift+J", run: editSceneNumber, disabled: !activeScene }, "separator",
@@ -1013,6 +1026,8 @@ export function Editor(props: EditorProps) {
         {view === "breakdown" && <BreakdownView sheets={breakdownSheets} onJump={(index) => focusElement(index)} onExport={() => void exportBreakdown()} readOnly={project.readOnly}
           onSetStoryDay={(sceneId, label) => updateScene(sceneId, { storyDay: label })}
           onDeleteItem={(id) => { const result = deleteItem(document, projectData, id); commitDocument(result.document, undefined, true, result.projectData); }}/>}
+        {view === "stripboard" && <StripboardView sheets={breakdownSheets} schedule={projectData.schedule} readOnly={project.readOnly} onChange={(schedule) => commitData({ ...projectData, schedule })}
+          onJump={(index) => focusElement(index)} onExport={() => void exportSchedule()} onClear={clearSchedule}/>}
         {view === "beats" && <BeatBoard beats={projectData.beats} scenes={sceneRows} onChange={updateBeats} onCreateScene={(beat) => insertScenesFromBeats([beat])} onJump={jumpToScene}/>}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}
       </main>
