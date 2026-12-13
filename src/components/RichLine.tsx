@@ -19,15 +19,20 @@ export interface RichLineHandle {
 
 const escapeHtml = (value: string) => value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
 
-function toHtml(text: string): string {
+/** A breakdown tag drawn behind part of a line (offsets relative to what the line shows). */
+export interface LineTag { start: number; end: number; colour: string; name: string }
+
+function toHtml(text: string, tags: LineTag[] = []): string {
   const chars = charsOf(text);
+  const tagAt = (i: number) => tags.find((tag) => i >= tag.start && i < tag.end);
   let html = "", i = 0;
   while (i < chars.length) {
-    const c = chars[i]; let j = i + 1;
-    while (j < chars.length && chars[j].bold === c.bold && chars[j].italic === c.italic && chars[j].underline === c.underline) j++;
+    const c = chars[i]; const tag = tagAt(i); let j = i + 1;
+    while (j < chars.length && chars[j].bold === c.bold && chars[j].italic === c.italic && chars[j].underline === c.underline && tagAt(j) === tag) j++;
     const run = escapeHtml(chars.slice(i, j).map((item) => item.ch).join(""));
     const classes = [c.bold ? "rt-b" : "", c.italic ? "rt-i" : "", c.underline ? "rt-u" : ""].filter(Boolean).join(" ");
-    html += classes ? `<span class="${classes}">${run}</span>` : run;
+    const styled = classes ? `<span class="${classes}">${run}</span>` : run;
+    html += tag ? `<span class="bd-tag" style="--tag:${tag.colour}" title="${escapeHtml(tag.name)}">${styled}</span>` : styled;
     i = j;
   }
   return html;
@@ -82,9 +87,11 @@ function pointAt(root: HTMLElement, target: number): { node: Node; offset: numbe
  */
 export interface LineFragment { start: number; end?: number }
 
-export function RichLine({ value, label, readOnly, spellCheck, className, fragment, onCrossFragment, onChange, onFormat, onKeyDown, onPaste, onFocus, onContextMenu, register }: {
+export function RichLine({ value, label, readOnly, spellCheck, className, fragment, tags, onCrossFragment, onChange, onFormat, onKeyDown, onPaste, onFocus, onContextMenu, register }: {
   value: string; label: string; readOnly: boolean; spellCheck: boolean; className?: string;
   fragment?: LineFragment;
+  /** Breakdown tags to colour, element-wide offsets. */
+  tags?: LineTag[];
   /** The caret wants to leave this fragment (arrow keys, or text reflowed onto another page): element-wide offset. */
   onCrossFragment?(cursor: number): void;
   /** Text edited by typing; `cursor` is a visible-text offset. */
@@ -158,22 +165,24 @@ export function RichLine({ value, label, readOnly, spellCheck, className, fragme
   useEffect(() => { register(handle.current); return () => register(null); }, [register]);
 
   // Render only when the DOM no longer represents the value, so typing never loses the caret.
-  const rendered = useRef({ start: 0 });
+  const rendered = useRef({ start: 0, tags: "" });
+  const localTags = (tags ?? []).map((tag) => ({ ...tag, start: tag.start - bounds.current.start, end: tag.end - bounds.current.start })).filter((tag) => tag.end > 0);
+  const tagKey = localTags.map((tag) => `${tag.start}-${tag.end}-${tag.colour}`).join(",");
   useLayoutEffect(() => {
     const root = ref.current; if (!root || composing.current) return;
     const shown = toFountain(sliceOf(value));
-    if (toFountain(readChars(root)) === canonical(shown)) { rendered.current.start = bounds.current.start; return; }
+    if (toFountain(readChars(root)) === canonical(shown) && rendered.current.tags === tagKey) { rendered.current.start = bounds.current.start; return; }
     // Text moved across a page boundary under the caret: keep the caret on the same character.
     const focused = document.activeElement === root;
     const sel = window.getSelection();
     const caret = focused && sel?.rangeCount ? offsetIn(root, sel.getRangeAt(0).startContainer, sel.getRangeAt(0).startOffset) + rendered.current.start : undefined;
-    root.innerHTML = toHtml(shown);
-    rendered.current.start = bounds.current.start;
-    if (caret === undefined || !fragment) return;
+    root.innerHTML = toHtml(shown, localTags);
+    rendered.current = { start: bounds.current.start, tags: tagKey };
+    if (caret === undefined) return;
     const length = sliceOf(value).length;
-    if (caret < bounds.current.start || caret > bounds.current.start + length) { onCrossRef.current?.(caret); return; }
+    if (fragment && (caret < bounds.current.start || caret > bounds.current.start + length)) { onCrossRef.current?.(caret); return; }
     handle.current.setSelectionRange(caret);
-  }, [value, key]);
+  }, [value, key, tagKey]);
 
   const handleInput = () => {
     const root = ref.current; if (!root || composing.current) return;
