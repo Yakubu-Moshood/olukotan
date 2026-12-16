@@ -70,6 +70,8 @@ chronology, breakdown and Markdown save, JSON export, save → reload → reopen
 
 - **Scene numbers and per-column card size:** a column's ⋯ menu numbers its scene cards in order (EP-01 Sc.01, Sc.02 …; ACT-01 for acts; sticky notes skipped), renumbers, or clears. The scene number lives on the card's placement in the active arrangement, never on the card, so the story reference (JOCHEBED-01) is untouched: on the project wall the scene number replaces it, the "Story numbers" switch shows both, and taking a card out of the episode (or clearing its number in Card details) brings the reference back. Reordering within the episode keeps numbers until Renumber. Scene numbers appear in search and the breakdown. Each column can show cards Full, Compact or Titles only (per device).
 
+- **Episode on its own:** a column's ⋯ menu → "View [Episode] on its own" opens a full-screen grid of big cards with full text (3–6 per row, default 5, remembered per device; one per row on phones). Drag onto a card's left half to place before it, right half after; Previous/Next (Alt+←/→) switch episodes; double-click a card to edit it on the wall; Print (A4 landscape); Esc closes.
+
 ## Pending
 
 - Rich episode/act workspace: markers, gap notes, minimap, bulk selection, placement conflict resolution.
