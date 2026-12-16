@@ -78,6 +78,8 @@ export interface EditorProps {
   onChange(value: string): void; onProjectDataChange(value: ProjectData): void; onSave(): void; onHome(): void; onReveal(): void;
   onExported(entry: { format: ExportFormat; path: string; exportedAt: string }): void;
   settings?: AppSettings; onSettingsChange?(settings: AppSettings): Promise<void> | void; recents?: RecentProject[];
+  /** The view the project opens in (the home screen can open a project straight on its Story Wall). */
+  initialView?: "script" | "storywall";
   onNew?(): void; onNewFromTemplate?(template: Stationery): void; onOpen?(): void; onOpenRecent?(path: string): void;
   onSaveAs?(title: string, folder: string, screenplay: string, projectData: ProjectData): Promise<void>; onRevert?(): void; onExit?(): void;
   onJoinSession?(code: string): void; joinCode?: string;
@@ -101,7 +103,7 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall">("script");
+  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall">(props.initialView ?? "script");
   // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
   const [showTags, setShowTags] = useState(true);
   const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);

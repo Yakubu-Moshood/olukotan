@@ -18,6 +18,8 @@ function errorText(reason: unknown) { return reason instanceof Error ? reason.me
 export default function App() {
   const [recents, setRecents] = useState<RecentProject[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
+  /** Where the next project opens: the script (default) or its Story Wall. */
+  const [startView, setStartView] = useState<"script" | "storywall">("script");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [template, setTemplate] = useState<Stationery | null>(null);
@@ -77,7 +79,7 @@ export default function App() {
     try { const path = await platform.chooseFolder("Open an Olukotan project folder"); if (path) enterProject(await platform.openProject(path)); }
     catch (reason) { window.alert(errorText(reason)); }
   };
-  const openRecent = async (path: string) => { try { enterProject(await platform.openProject(path)); } catch (reason) { window.alert(errorText(reason)); } };
+  const openRecent = async (path: string, view: "script" | "storywall" = "script") => { try { setStartView(view); enterProject(await platform.openProject(path)); } catch (reason) { window.alert(errorText(reason)); } };
 
   // Desktop: look for a newer installer once at start-up and offer it quietly.
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -160,10 +162,10 @@ export default function App() {
     <button className="secondary" onClick={() => setUpdate(null)}>Later</button>
   </div>;
 
-  if (project) return <><Editor key={editorKey} project={project} joinCode={joinCode} settings={settings} recents={recents}
+  if (project) return <><Editor key={editorKey} project={project} joinCode={joinCode} settings={settings} recents={recents} initialView={startView}
     onSettingsChange={async (value) => { await platform.saveSettings(value); setSettings(value); }}
-    onNew={() => { setProject(null); setCreateOpen(true); }}
-    onNewFromTemplate={(value) => { setTemplate(value); setProject(null); setCreateOpen(true); }}
+    onNew={() => { setStartView("script"); setProject(null); setCreateOpen(true); }}
+    onNewFromTemplate={(value) => { setStartView("script"); setTemplate(value); setProject(null); setCreateOpen(true); }}
     onOpen={() => { setProject(null); void openFolder(); }}
     onOpenRecent={(path) => void openRecent(path)}
     onSaveAs={async (title, folder, screenplay, data) => { await createWith(title, folder, screenplay, data); }}
@@ -180,7 +182,7 @@ export default function App() {
     onReveal={() => void platform.reveal(project.projectPath)} />{updateToast}</>;
 
   const webMode = platform.kind === "web";
-  return <><Home recents={recents} onCreate={() => setCreateOpen(true)} onImport={() => setImportOpen(true)} onOpen={() => void openFolder()} onOpenRecent={(path) => void openRecent(path)}
+  return <><Home recents={recents} onCreate={() => { setStartView("script"); setCreateOpen(true); }} onCreateStory={() => { setStartView("storywall"); setCreateOpen(true); }} onImport={() => setImportOpen(true)} onOpen={() => void openFolder()} onOpenRecent={(path) => void openRecent(path)} onOpenStoryWall={(path) => void openRecent(path, "storywall")}
     onRemove={(id) => void platform.removeRecent(id).then(refresh)} onPin={(item) => void platform.pinRecent(item.projectId, !item.pinned).then(refresh)} onReveal={(path) => void platform.reveal(path)} onSettings={() => setSettingsOpen(true)} webMode={webMode}
     drive={{ configured: settings.driveSyncEnabled && Boolean(settings.googleClientId), connected: driveConnected, busy: driveBusy, message: driveMessage, onConnect: () => void syncDrive(), onSync: () => void syncDrive() }} />
     {createOpen && <CreateProjectDialog onClose={() => { setCreateOpen(false); setTemplate(null); }} onCreated={(value) => void applyTemplate(value)} defaultAuthor={settings.defaultAuthor} defaultFolder={settings.defaultProjectFolder || (webMode ? "This device" : "")} webMode={webMode}/>} 
