@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { ChevronLeft, ChevronRight, Printer, X } from "lucide-react";
 import { cardsIn, isNote, placeCard, sceneOf } from "../lib/story-wall";
 import { printNode } from "../lib/print-node";
@@ -9,6 +9,9 @@ import type { StoryWall, StoryWallCard } from "../types";
  * arranged. Cards show their full text. Dragging a card onto another reorders the episode (left half: before it; right
  * half: after it), exactly as on the wall. Double-click a card to edit it on the wall.
  */
+/** Body text starts at this size (px) and shrinks in half-pixel steps to fit the tile, but never below the minimum. */
+const MAX_TEXT = 15, MIN_TEXT = 10;
+
 export function EpisodeView({ wall, containerId, editable, showRefs, onCommit, onClose, onOpenCard, onSwitch, renderText }: {
   wall: StoryWall; containerId: string; editable: boolean; showRefs: boolean;
   onCommit(wall: StoryWall): void; onClose(): void; onOpenCard(cardId: string): void; onSwitch(containerId: string): void;
@@ -22,6 +25,21 @@ export function EpisodeView({ wall, containerId, editable, showRefs, onCommit, o
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);
+
+  // Every tile is the same size; each tile's text shrinks (down to a readable minimum) until it fits its tile.
+  useLayoutEffect(() => {
+    const root = grid.current; if (!root) return;
+    const fit = () => root.querySelectorAll<HTMLElement>(".ep-card").forEach((card) => {
+      let size = MAX_TEXT;
+      card.style.fontSize = `${size}px`;
+      while (size > MIN_TEXT && card.scrollHeight > card.clientHeight + 1) { size -= 0.5; card.style.fontSize = `${size}px`; }
+      card.classList.toggle("overflowing", card.scrollHeight > card.clientHeight + 1);
+    });
+    fit();
+    const observer = new ResizeObserver(() => fit());
+    observer.observe(root);
+    return () => observer.disconnect();
+  });
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -47,7 +65,7 @@ export function EpisodeView({ wall, containerId, editable, showRefs, onCommit, o
   return <div className="ep-view" role="dialog" aria-modal="true" aria-label={`${container.name} on its own`}>
     <header className="ep-top">
       <button className="icon-button" aria-label="Previous episode" title="Previous (Alt+←)" disabled={index <= 0} onClick={() => onSwitch(wall.containers[index - 1].id)}><ChevronLeft size={18}/></button>
-      <div className="ep-title"><h2>{container.name}</h2><span>{cards.filter((item) => !isNote(item)).length} scenes{cards.some(isNote) ? ` · ${cards.filter(isNote).length} sticky notes` : ""}</span></div>
+      <div className="ep-title"><h2>{container.name}</h2><span>{cards.filter((item) => !isNote(item)).length} scenes{cards.some(isNote) ? ` · ${cards.filter(isNote).length} sticky notes` : ""}{editable ? " · drag to reorder · double-click to edit" : " · double-click to open"}</span></div>
       <button className="icon-button" aria-label="Next episode" title="Next (Alt+→)" disabled={index >= wall.containers.length - 1} onClick={() => onSwitch(wall.containers[index + 1].id)}><ChevronRight size={18}/></button>
       <span className="ep-spacer"/>
       <label className="ep-per-row">Cards per row<select value={perRow} onChange={(event) => choosePerRow(Number(event.target.value))}>{[3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
@@ -65,7 +83,6 @@ export function EpisodeView({ wall, containerId, editable, showRefs, onCommit, o
           return <article key={card.id} className={`ep-card ${isNote(card) ? "note" : ""} ${card.id === dragging ? "dragging" : ""} ${side}`}
             style={isNote(card) ? { background: card.colour } : owner ? { ["--owner" as string]: owner.color } : undefined}
             draggable={editable} aria-label={isNote(card) ? "Sticky note" : `${scene ?? card.ref}: ${card.shortTitle}`}
-            title="Drag to reorder · double-click to edit on the wall"
             onDoubleClick={() => onOpenCard(card.id)}
             onDragStart={(event) => { event.dataTransfer.setData("text/olukotan-card", card.id); event.dataTransfer.effectAllowed = "move"; setDragging(card.id); }}
             onDragEnd={() => { setDragging(null); setOver(null); }}

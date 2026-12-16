@@ -658,3 +658,11 @@
 @media (max-width: 560px){.ep-grid{grid-template-columns:1fr}.ep-per-row{display:none}}
 #cs-print-root .ep-grid{display:grid;grid-template-columns:repeat(var(--per-row,5),1fr);gap:6mm}#cs-print-root .ep-print-title{display:block;grid-column:1/-1;margin:0 0 2mm;font:700 16pt Georgia,serif}
 #cs-print-root .ep-card{box-shadow:none;break-inside:avoid;transform:none}
+/* Episode view: every tile the same size; text is fitted by EpisodeView (font-size on the tile, sizes below in em). */
+.ep-card{aspect-ratio:5/4;overflow:hidden;display:flex;flex-direction:column;line-height:1.4}
+.ep-card h3{font-size:1.08em;flex:none;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ep-card .ep-head,.ep-card .ep-owner{flex:none}.ep-card .ep-owner{margin-top:auto}.ep-card .ep-text{font-size:1em}
+.ep-card.overflowing::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2.2em;background:linear-gradient(transparent,#ffeaa1);pointer-events:none}
+.ep-card.note.overflowing::after{background:linear-gradient(transparent,rgba(255,255,255,.6))}
+#cs-print-root .ep-card{aspect-ratio:auto;overflow:visible}#cs-print-root .ep-card.overflowing::after{display:none}
+.ep-card .ep-owner{align-self:flex-start}
