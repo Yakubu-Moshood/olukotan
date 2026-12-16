@@ -11,7 +11,7 @@ import type { Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacte
 import { Field, Modal } from "./dialogs/Modal";
 import { docxPlainText } from "../lib/docx-import";
 import { styledChars } from "../lib/pagination";
-import { onFormatKey } from "../lib/story-wall-format";
+import { RichTextArea } from "./RichTextArea";
 
 type Dialog =
   | { kind: "character"; character?: StoryWallCharacter; reason?: string }
@@ -304,7 +304,7 @@ function CardDetails({ wall, card, rows, editable, onClose, onCommit, onJump, on
     <form className="sw-form" onSubmit={(event) => event.preventDefault()}>
       <label>Reference<input value={card.ref} readOnly/></label>
       <label>Title<input value={draft.shortTitle} disabled={!editable} onChange={(event) => setDraft({ ...draft, shortTitle: event.target.value })} onBlur={() => commitText("shortTitle")}/></label>
-      <label>Full description<textarea data-sw-rich="" onKeyDown={onFormatKey} rows={6} value={draft.description} disabled={!editable} onChange={(event) => setDraft({ ...draft, description: event.target.value })} onBlur={() => commitText("description")}/><small className="sw-format-hint">Ctrl+B bold · Ctrl+I italic · Ctrl+U underline (or the toolbar). The marks show here; the card shows the formatting.</small></label>
+      <label>Full description<RichTextArea label="Full description" rows={6} value={draft.description} disabled={!editable} onChange={(description) => setDraft({ ...draft, description })} onBlur={() => commitText("description")}/><small className="sw-format-hint">Select words, then Ctrl+B bold · Ctrl+I italic · Ctrl+U underline, or the toolbar.</small></label>
       <div className="sw-two">
         <label>Character<select value={card.ownerId} disabled={!editable} onChange={(event) => onCommit(updateCard(wall, card.id, { ownerId: event.target.value }))}><option value="">No character</option>{wall.characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>Movement<select value={card.movement} disabled={!editable} onChange={(event) => onCommit(updateCard(wall, card.id, { movement: event.target.value }))}>{[...new Set([card.movement, ...(owner?.movements ?? [])])].map((item) => <option key={item}>{item}</option>)}</select></label>
@@ -322,7 +322,7 @@ function CardDetails({ wall, card, rows, editable, onClose, onCommit, onJump, on
         <input type="checkbox" disabled={!editable} checked={card.participants.includes(item.id)} onChange={(event) => onCommit(updateCard(wall, card.id, { participants: event.target.checked ? [...card.participants, item.id] : card.participants.filter((p) => p !== item.id) }))}/> {item.name}</label>)}
         {wall.characters.length < 2 && <small>Add more characters to share scenes between them.</small>}</fieldset>
       <label>Location / heading<input value={draft.heading} placeholder="INT. LOCATION — TIME" disabled={!editable} onChange={(event) => setDraft({ ...draft, heading: event.target.value })} onBlur={() => commitText("heading")}/></label>
-      <label>Notes<textarea data-sw-rich="" onKeyDown={onFormatKey} rows={3} value={draft.notes} placeholder="Editorial note (left out of the breakdown)" disabled={!editable} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} onBlur={() => commitText("notes")}/></label>
+      <label>Notes<RichTextArea label="Notes" rows={3} value={draft.notes} placeholder="Editorial note (left out of the breakdown)" disabled={!editable} onChange={(notes) => setDraft({ ...draft, notes })} onBlur={() => commitText("notes")}/></label>
       {(card.source?.mode === "B" || scene || sources.length > 0) && <div className="sw-provenance">
         {card.source?.mode === "B" && <p>Imported exactly from <b>{card.source.filename}</b>{card.source.importedAt ? ` on ${new Date(card.source.importedAt).toLocaleDateString("en-GB")}` : ""}.</p>}
         {scene && <p>From script scene {scene.number ?? scene.ordinal}. <button type="button" className="link-button" onClick={() => onJump(scene.elementIndex)}>Go to scene</button></p>}
@@ -344,7 +344,7 @@ function NoteDetails({ wall, card, editable, onClose, onCommit, onDelete }: { wa
   return <aside className="sw-detail" aria-label="Sticky note">
     <div className="sw-detail-head"><div><span className="sw-eyebrow">STICKY NOTE</span><h3>{placement ? `In ${wall.containers.find((item) => item.id === placement.containerId)?.name}` : "Unassigned"}</h3></div><button className="icon-button" aria-label="Close sticky note" onClick={onClose}><X size={17}/></button></div>
     <form className="sw-form" onSubmit={(event) => event.preventDefault()}>
-      <label>Note<textarea data-sw-rich="" onKeyDown={onFormatKey} autoFocus={!card.description} rows={7} value={text} disabled={!editable} placeholder="Anything: a reminder, a cliffhanger, a beat, an ad break…" onChange={(event) => setText(event.target.value)} onBlur={() => { if (text !== card.description) onCommit(updateCard(wall, card.id, { description: text })); }}/></label>
+      <label>Note<RichTextArea label="Note" autoFocus={!card.description} rows={7} value={text} disabled={!editable} placeholder="Anything: a reminder, a cliffhanger, a beat, an ad break…" onChange={setText} onBlur={() => { if (text !== card.description) onCommit(updateCard(wall, card.id, { description: text })); }}/></label>
       <div className="sw-colours" role="radiogroup" aria-label="Note colour">{NOTE_COLOURS.map((colour) => <button key={colour} type="button" role="radio" aria-checked={card.colour === colour} aria-label={`Colour ${colour}`} disabled={!editable} style={{ background: colour }} className={card.colour === colour ? "active" : ""} onClick={() => onCommit(updateCard(wall, card.id, { colour }))}/>)}</div>
       <label>{kindName}<select value={placement?.containerId ?? ""} disabled={!editable} onChange={(event) => onCommit(placeCard(wall, card.id, event.target.value || null))}><option value="">Unassigned</option>{wall.containers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       {placement && editable && <div className="sw-order"><span>Position: {at + 1} of {siblings.length}</span>
