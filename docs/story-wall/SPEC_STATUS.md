@@ -62,6 +62,8 @@ breakdown with and without notes, Send to Script choices, save → reload → re
 cards, characters, placement by list and drag, undo/redo, Mode B import and its undo, shared scene,
 chronology, breakdown and Markdown save, JSON export, save → reload → reopen); phone layout checked.
 
+- **Mode B references on their own line, and sections:** a reference may sit alone on its line (or end a Word line break) with the scene text underneath, e.g. `JOCHEBED-01` ↵ text. All-caps headings between entries ("ONSET & COMPLICATION") are read as sections, never appended to the previous card; a title or intro before the first entry is left out. When the cards belong to a character, the file's sections can become that character's movements (ticked by default; movements their existing cards still use are kept) and each card goes into its section. A file whose references use a character's prefix picks that character by default. Imported cards are titled from their first words instead of "Imported scene". Verified with a 130-card Word breakdown (4 sections → 26/33/40/31 cards).
+
 ## Pending
 
 - Rich episode/act workspace: markers, gap notes, minimap, bulk selection, placement conflict resolution.

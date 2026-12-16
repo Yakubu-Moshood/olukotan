@@ -5,7 +5,7 @@ import type { SceneRow } from "../lib/scene-index";
 import {
   addArrangement, addCard, addCharacter, addContainer, addNote, activeArrangement, breakdownMarkdown, cardsFromScript, cardsIn, chronologyFor, cleanPrefix, combineCards, compareArrangements, createWall, deleteArrangement, deleteCard, demoWall, FORMATS, isNote, NOTE_COLOURS, notesFromBeats, renameArrangement, switchArrangement,
   bestSplit, fromPrototype, importEntries, moveInChronology, placeCard, splitEntries, SPLIT_LABELS, type SplitMode, placementOf, presentationOrder, pushHistory, redoWall, removeContainer, renameContainer, STATUSES,
-  undoWall, updateCard, updateCharacter, validateWall, type ImportEntry, type WallHistory,
+  undoWall, updateCard, updateCharacter, validateWall, type ImportEntry, type WallHistory, sectionsOf,
 } from "../lib/story-wall";
 import type { Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
 import { Field, Modal } from "./dialogs/Modal";
@@ -238,7 +238,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
         setDialog(null);
       }}/>}
     {dialog?.kind === "import" && <ImportDialog wall={wall} text={dialog.text} filename={dialog.filename} onClose={() => setDialog(null)}
-      onConfirm={(ownerId, entries) => { commit(importEntries(wall, entries, ownerId, dialog.filename)); setDialog(null); onNotice(`${entries.length} ${entries.length === 1 ? "card" : "cards"} imported into Unassigned. Undo takes the whole import back.`); }}/>}
+      onConfirm={(ownerId, entries, sectionsAsMovements) => { commit(importEntries(wall, entries, ownerId, dialog.filename, undefined, { sectionsAsMovements })); setDialog(null); onNotice(`${entries.length} ${entries.length === 1 ? "card" : "cards"} imported into Unassigned. Undo takes the whole import back.`); }}/>}
     {dialog?.kind === "combine" && <CombineDialog wall={wall} card={dialog.card} onClose={() => setDialog(null)} onConfirm={(otherId, text) => { commit(combineCards(wall, dialog.card.id, otherId, text)); setDialog(null); }}/>}
     {dialog?.kind === "delete" && <Modal title={isNote(dialog.card) ? "Delete sticky note?" : `Delete ${dialog.card.ref}?`} onClose={() => setDialog(null)} width={420}
       footer={<><button className="secondary" onClick={() => setDialog(null)}>Cancel</button><button className="primary danger" onClick={() => { commit(deleteCard(wall, dialog.card.id)); setSelected(null); setDialog(null); }}>Delete card</button></>}>
@@ -394,18 +394,25 @@ function CharacterDialog({ wall, character, suggestions, reason, onClose, onSave
   </Modal>;
 }
 
-function ImportDialog({ wall, text, filename, onClose, onConfirm }: { wall: StoryWall; text: string; filename: string; onClose(): void; onConfirm(ownerId: string, entries: ImportEntry[]): void }) {
-  const [ownerId, setOwnerId] = useState(wall.characters[0]?.id ?? "");
+function ImportDialog({ wall, text, filename, onClose, onConfirm }: { wall: StoryWall; text: string; filename: string; onClose(): void; onConfirm(ownerId: string, entries: ImportEntry[], sectionsAsMovements: boolean): void }) {
+  const entries0 = useMemo(() => splitEntries(text, bestSplit(text)), [text]);
+  // A file whose references start with a character's prefix (JOCHEBED-01) belongs to that character by default.
+  const [ownerId, setOwnerId] = useState(() => wall.characters.find((item) => entries0.some((entry) => entry.ref.startsWith(`${item.prefix}-`)))?.id ?? wall.characters[0]?.id ?? "");
   const [mode, setMode] = useState<SplitMode>(() => bestSplit(text));
   const entries = useMemo(() => splitEntries(text, mode), [text, mode]);
+  const sections = useMemo(() => sectionsOf(entries), [entries]);
+  const [useSections, setUseSections] = useState(true);
+  const owner = wall.characters.find((item) => item.id === ownerId);
   return <Modal title="Review exact breakdown import" eyebrow="Mode B" onClose={onClose} width={640}
-    footer={<><button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!entries.length} onClick={() => onConfirm(ownerId, entries)}>Commit {entries.length} as {entries.length === 1 ? "card" : "cards"}</button></>}>
+    footer={<><button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!entries.length} onClick={() => onConfirm(ownerId, entries, Boolean(owner && sections.length && useSections))}>Commit {entries.length} as {entries.length === 1 ? "card" : "cards"}</button></>}>
     <p>Found <b>{entries.length}</b> {entries.length === 1 ? "entry" : "entries"} in <b>{filename}</b>. The text is kept exactly as written; references in the file (like MARA-03) are kept, and an entry starting with a scene heading (INT./EXT.) gets it as the card's heading. Nothing is added until you commit, and one Undo takes the whole import back.</p>
     <div className="sw-two">
       <Field label="Split into cards by"><select value={mode} onChange={(event) => setMode(event.target.value as SplitMode)}>{(Object.keys(SPLIT_LABELS) as SplitMode[]).map((key) => <option key={key} value={key}>{SPLIT_LABELS[key]}</option>)}</select></Field>
       <Field label="Cards belong to"><select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}><option value="">No character (SC-01, SC-02…)</option>{wall.characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
     </div>
-    <ol className="sw-preview">{entries.map((entry, i) => <li key={i}><b>{entry.ref || "New reference"}</b><pre>{entry.text}</pre></li>)}</ol>
+    {sections.length > 0 && (owner ? <label className="sw-check"><input type="checkbox" checked={useSections} onChange={(event) => setUseSections(event.target.checked)}/> Use the file's {sections.length} {sections.length === 1 ? "section" : "sections"} as {owner.name}'s movements ({sections.join(" · ")}), and put each card in its section</label>
+      : <p className="sw-hint">The file has {sections.length} {sections.length === 1 ? "section" : "sections"} ({sections.join(" · ")}). Choose a character to use them as that character's movements.</p>)}
+    <ol className="sw-preview">{entries.map((entry, i) => <li key={i}>{entry.section && entry.section !== entries[i - 1]?.section && <span className="sw-preview-section">{entry.section}</span>}<b>{entry.ref || "New reference"}</b><pre>{entry.text}</pre></li>)}</ol>
   </Modal>;
 }
 

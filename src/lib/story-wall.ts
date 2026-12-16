@@ -178,19 +178,39 @@ export function combineCards(wall: StoryWall, cardId: string, otherId: string, d
 
 // ── Mode B: exact breakdown import ────────────────────────────────────────────────────────────
 
-export interface ImportEntry { ref: string; text: string }
+/** `section` is the all-caps heading the entry sat under in the file ("ONSET & COMPLICATION"), if any. */
+export interface ImportEntry { ref: string; text: string; section?: string }
 
-/** Finds numbered ("1." / "2)") or referenced ("MARA-03") entries; following lines join the entry. Text is kept exactly. */
+// An entry starts with "1." / "2)" and text, or with a reference ("MARA-03") followed by text or alone on its line.
+const ENTRY_START = /^\s*(?:\d+[.)]\s+(.+)|([A-Z][A-Z0-9_]+-\d+)[.:)]?(?:\s+(.*))?)$/u;
+// A section heading between entries: short, no lower-case letters, not a scene heading ("ESCALATION & CLIMAX").
+const isSectionLine = (line: string) => { const t = line.trim(); return t.length > 2 && t.length <= 60 && /[A-Z]{2}/u.test(t) && !/[a-z]/u.test(t) && !ENTRY_START.test(t) && !headingOf(t); };
+
+/**
+ * Finds numbered ("1." / "2)") or referenced ("MARA-03") entries; following lines join the entry. A reference may sit on
+ * its own line with the text underneath. An all-caps heading directly before an entry is a section, not part of the
+ * previous entry's text. Text before the first entry (a title, an intro) is left out. Entry text is kept exactly.
+ */
 export function parseEntries(text: string): ImportEntry[] {
-  const out: ImportEntry[] = []; let current: ImportEntry | null = null;
-  for (const line of text.replace(/\r/gu, "").split("\n")) {
-    const match = line.match(/^\s*(?:(\d+)[.)]|([A-Z][A-Z0-9_]+-\d+))\s+(.+)$/u);
-    if (match) { if (current) out.push(current); current = { ref: match[2] ?? "", text: match[3] }; }
-    else if (current && line.trim()) current.text += `\n${line}`;
-  }
+  const out: ImportEntry[] = []; let current: ImportEntry | null = null; let section: string | undefined;
+  const lines = text.replace(/\r/gu, "").split("\n");
+  const nextEntryFollows = (from: number) => { for (let j = from; j < lines.length; j += 1) { if (!lines[j].trim()) continue; return ENTRY_START.test(lines[j]) || isSectionLine(lines[j]); } return false; };
+  lines.forEach((line, i) => {
+    const match = line.match(ENTRY_START);
+    if (match) { if (current) out.push(current); current = { ref: match[2] ?? "", text: match[1] ?? match[3] ?? "", ...(section ? { section } : {}) }; return; }
+    if (!line.trim()) return;
+    if (isSectionLine(line) && nextEntryFollows(i + 1)) { if (current) { out.push(current); current = null; } section = line.trim(); return; }
+    if (current) current.text = current.text ? `${current.text}\n${line}` : line;
+  });
   if (current) out.push(current);
   return out.length ? out : text.trim() ? [{ ref: "", text: text.trim() }] : [];
 }
+
+/** "COMPLICATION & ESCALATION" → "Complication & Escalation". */
+export const sectionName = (section: string) => section.toLowerCase().replace(/(^|[\s\-/(])(\p{L})/gu, (_, gap: string, letter: string) => gap + letter.toUpperCase());
+
+/** The file's sections in order, as movement names. */
+export const sectionsOf = (entries: ImportEntry[]) => [...new Set(entries.flatMap((entry) => entry.section ? [sectionName(entry.section)] : []))];
 
 export type SplitMode = "numbered" | "blank-lines" | "paragraphs";
 export const SPLIT_LABELS: Record<SplitMode, string> = { numbered: "Numbered entries (1. 2. … or MARA-03)", "blank-lines": "Blocks separated by a blank line", paragraphs: "Every paragraph" };
@@ -215,16 +235,28 @@ export function bestSplit(text: string): SplitMode {
 /** A scene heading at the start of an entry ("INT. MORGUE - NIGHT"), used to fill the card's heading. The text is untouched. */
 export const headingOf = (text: string) => { const first = text.split("\n")[0].trim(); return /^(?:INT|EXT|INT\.?\/EXT|I\/E|EST)[.\s]/iu.test(first) ? first : undefined; };
 
+/** A card title from the first words of its text, so imported cards can be told apart on the wall. */
+const shortTitleOf = (text: string) => { const words = text.trim().split(/\s+/u); return words.length > 7 ? `${words.slice(0, 7).join(" ")}…` : words.join(" ") || "Imported scene"; };
+
 /** Commits import entries as unassigned cards, in one step. References in the file are kept; missing ones are made from the owner. */
-export function importEntries(wall: StoryWall, entries: ImportEntry[], ownerId: string, filename: string, importedAt = new Date().toISOString()): StoryWall {
+export function importEntries(wall: StoryWall, entries: ImportEntry[], ownerId: string, filename: string, importedAt = new Date().toISOString(), options: { sectionsAsMovements?: boolean } = {}): StoryWall {
   let next = wall; const taken: string[] = [];
+  const sections = sectionsOf(entries);
+  const owner = wall.characters.find((item) => item.id === ownerId);
+  if (owner && options.sectionsAsMovements && sections.length) {
+    // The file's sections become the character's movements, in file order. A movement their existing cards still use is kept after them.
+    const used = owner.movements.filter((movement) => !sections.some((item) => item.toLowerCase() === movement.toLowerCase()) && wall.cards.some((card) => card.ownerId === owner.id && card.movement === movement));
+    next = updateCharacter(next, owner.id, { movements: [...sections, ...used] });
+  }
+  const movements = next.characters.find((item) => item.id === ownerId)?.movements ?? [];
+  const movementOf = (entry: ImportEntry) => entry.section ? movements.find((item) => item.toLowerCase() === sectionName(entry.section!).toLowerCase()) : undefined;
   const existing = new Set(wall.cards.map((card) => card.ref));
   for (const entry of entries) {
     // A reference from the file is kept unless another card already uses it.
     const ref = entry.ref && !existing.has(entry.ref) && !taken.includes(entry.ref) ? entry.ref : nextRef(next, ownerId, taken);
     taken.push(ref);
     const heading = headingOf(entry.text);
-    next = addCard(next, { ownerId, ref, shortTitle: heading ?? "Imported scene", heading, description: entry.text, source: { mode: "B", filename, importedAt } }).wall;
+    next = addCard(next, { ownerId, ref, shortTitle: heading ?? shortTitleOf(entry.text), heading, description: entry.text, movement: movementOf(entry), source: { mode: "B", filename, importedAt } }).wall;
   }
   return next;
 }

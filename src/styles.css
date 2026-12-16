@@ -585,3 +585,4 @@
 .sw-slide.right .sw-thumb{transform:translateX(100%)}
 @media (prefers-reduced-motion: reduce){.sw-thumb{transition:none}}
 .sw-reason{background:#fff8c4;border:1px solid #e9d86a;border-radius:6px;padding:8px 10px;color:#5b4b00;margin:0 0 10px}
+.sw-preview-section{display:block;margin:10px 0 4px;font-size:11px;font-weight:700;letter-spacing:.06em;color:#9a5a2a}
