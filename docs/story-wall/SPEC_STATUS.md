@@ -62,6 +62,8 @@ breakdown with and without notes, Send to Script choices, save → reload → re
 cards, characters, placement by list and drag, undo/redo, Mode B import and its undo, shared scene,
 chronology, breakdown and Markdown save, JSON export, save → reload → reopen); phone layout checked.
 
+- **Import a character's story** (Character story view → "Import [Name]'s story…"): paste text or open .docx/.txt/.md, then break it down either *by paragraph* (words kept exactly) or *into story beats with AI* (the user's own Anthropic key from AI suggestions settings; only that story text is sent). A preview lets the writer untick pieces, then they land in Unassigned as sticky notes (default) or as the character's cards on their timeline, with movements from the AI where given. One undo removes the whole import. Each piece records `source: { mode: "character-story", characterId, ai, filename, importedAt }`, shown as a "[Name]'s story" tag on notes and in card/note details. Verified with a Word file, a stubbed Anthropic reply, save/reload/reopen, and phone width.
+
 ## Pending
 
 - Rich episode/act workspace: markers, gap notes, minimap, bulk selection, placement conflict resolution.

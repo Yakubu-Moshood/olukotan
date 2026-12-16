@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Columns2, Copy, Download, FileUp, Plus, Printer, Redo2, Search, Sparkles, StickyNote, Trash2, Undo2, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpenText, Columns2, Copy, Download, FileUp, Plus, Printer, Redo2, Search, Sparkles, StickyNote, Trash2, Undo2, Users, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { printNode } from "../lib/print-node";
 import type { SceneRow } from "../lib/scene-index";
@@ -10,6 +10,8 @@ import {
 import type { Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
 import { Field, Modal } from "./dialogs/Modal";
 import { docxPlainText } from "../lib/docx-import";
+import { addStoryPieces, piecesByParagraph, piecesWithAi, type StoryPiece } from "../lib/character-story";
+import type { AiSettings } from "../lib/ai-breakdown";
 
 type Dialog =
   | { kind: "character"; character?: StoryWallCharacter; reason?: string }
@@ -21,16 +23,19 @@ type Dialog =
   | { kind: "restore"; wall: StoryWall; filename: string }
   | { kind: "arrangement"; mode: "new" | "duplicate" | "rename"; name: string }
   | { kind: "compare" }
+  | { kind: "character-story"; characterId: string }
   | null;
 
 /**
  * View → Story Wall: character-led scene cards on episode or act columns. The wall is saved inside the
  * project (projectData.storyWall) through onChange; the demo wall lives only in this component.
  */
-export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onChange, onJump, onNotice, onSaveText, readOnly }: {
+export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings, onAiSettings, title, onChange, onJump, onNotice, onSaveText, readOnly }: {
   wall?: StoryWall; rows: SceneRow[]; sceneText(row: SceneRow): string;
   /** Beats from the old Beat Board; they come onto the wall as sticky notes. */
-  beats: Beat[]; title: string; onChange(wall: StoryWall): void; onJump(elementIndex: number): void; onNotice(text: string): void;
+  beats: Beat[];
+  /** The user's own Anthropic key (device only), for breaking a character's story into beats; null when not set up. */
+  aiSettings?: AiSettings | null; onAiSettings?(): void; title: string; onChange(wall: StoryWall): void; onJump(elementIndex: number): void; onNotice(text: string): void;
   onSaveText(name: string, text: string, kind: "md" | "json"): Promise<void>; readOnly?: boolean;
 }) {
   const [demo, setDemo] = useState<StoryWall | null>(null);
@@ -130,6 +135,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
       onDragEnd={() => { setDragging(null); setOver(null); }} onDragOver={allow(`c:${item.id}`)} onDrop={(event) => drop(event, columnId, item.id)}>
       <p>{item.description || <em>Empty note</em>}</p>
       {item.source?.mode === "beat" && <span className="sw-note-tag">From Beat Board</span>}
+      {item.source?.mode === "character-story" && <span className="sw-note-tag">{nameOf(item.source.characterId ?? "")?.name ?? "Character"}'s story{item.source.ai ? " · AI beat" : ""}</span>}
     </article>;
     const people = item.participants.map(nameOf).filter(Boolean) as StoryWallCharacter[];
     const owner = nameOf(item.ownerId);
@@ -196,7 +202,8 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
       </aside>
       <section className="sw-board-area">
         <div className="sw-toolbar"><div><span className="sw-eyebrow">{view === "character" ? "CHARACTER STORY" : "ARRANGEMENT"}</span>
-          {view === "character" && character ? <h3>{character.name} · story chronology</h3> : <div className="sw-arrangements">
+          {view === "character" && character ? <div className="sw-character-head"><h3>{character.name} · story chronology</h3>
+            {editable && <button className="secondary" onClick={() => setDialog({ kind: "character-story", characterId: character.id })}><BookOpenText size={14}/> Import {character.name}'s story…</button>}</div> : <div className="sw-arrangements">
             <select aria-label="Arrangement" value={arrangement.id} onChange={(event) => commit(switchArrangement(wall, event.target.value))}>{wall.arrangements.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
             {editable && <>
               <button className="sw-mini" title="Copy this arrangement to try a different order" onClick={() => setDialog({ kind: "arrangement", mode: "duplicate", name: `${arrangement.name} (alternative)` })}><Copy size={13}/> Duplicate</button>
@@ -252,6 +259,14 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
     {dialog?.kind === "arrangement" && <ContainerDialog name={dialog.name} isNew={dialog.mode !== "rename"} title={dialog.mode === "rename" ? "Rename arrangement" : dialog.mode === "duplicate" ? "Duplicate arrangement" : "New empty arrangement"} onClose={() => setDialog(null)}
       onSave={(name) => { commit(dialog.mode === "rename" ? renameArrangement(wall, arrangement.id, name) : addArrangement(wall, name, dialog.mode === "duplicate")); setDialog(null); }}/>}
     {dialog?.kind === "compare" && <CompareDialog wall={wall} onClose={() => setDialog(null)}/>}
+    {dialog?.kind === "character-story" && wall.characters.some((item) => item.id === dialog.characterId) && <CharacterStoryDialog character={wall.characters.find((item) => item.id === dialog.characterId)!}
+      aiSettings={aiSettings ?? null} onAiSettings={onAiSettings} onClose={() => setDialog(null)}
+      onAdd={(pieces, as, source) => {
+        commit(addStoryPieces(wall, dialog.characterId, pieces, as, source)); setDialog(null);
+        const who = wall.characters.find((item) => item.id === dialog.characterId)!.name;
+        if (as === "notes") { setView("wall"); onNotice(`${pieces.length} sticky ${pieces.length === 1 ? "note" : "notes"} from ${who}'s story added to Unassigned. Undo takes them all back.`); }
+        else onNotice(`${pieces.length} ${pieces.length === 1 ? "card" : "cards"} added to ${who}'s timeline (in Unassigned on the wall). Undo takes them all back.`);
+      }}/>}
     {dialog?.kind === "breakdown" && <BreakdownDialog title={title} wall={wall} onClose={() => setDialog(null)} onSave={(text) => void onSaveText(`${title} - Story Breakdown.md`, text, "md")}/>}
   </section>;
 }
@@ -318,6 +333,7 @@ function CardDetails({ wall, card, rows, editable, onClose, onCommit, onJump, on
         {wall.characters.length < 2 && <small>Add more characters to share scenes between them.</small>}</fieldset>
       <label>Location / heading<input value={draft.heading} placeholder="INT. LOCATION — TIME" disabled={!editable} onChange={(event) => setDraft({ ...draft, heading: event.target.value })} onBlur={() => commitText("heading")}/></label>
       <label>Notes<textarea rows={3} value={draft.notes} placeholder="Editorial note (left out of the breakdown)" disabled={!editable} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} onBlur={() => commitText("notes")}/></label>
+      {card.source?.mode === "character-story" && <div className="sw-provenance"><p>From {wall.characters.find((item) => item.id === card.source!.characterId)?.name ?? "a character"}'s story{card.source.filename ? ` (${card.source.filename})` : ""}{card.source.ai ? ", broken into beats by AI — check the wording against your original" : ", in your own words"}.</p></div>}
       {(card.source?.mode === "B" || scene || sources.length > 0) && <div className="sw-provenance">
         {card.source?.mode === "B" && <p>Imported exactly from <b>{card.source.filename}</b>{card.source.importedAt ? ` on ${new Date(card.source.importedAt).toLocaleDateString("en-GB")}` : ""}.</p>}
         {scene && <p>From script scene {scene.number ?? scene.ordinal}. <button type="button" className="link-button" onClick={() => onJump(scene.elementIndex)}>Go to scene</button></p>}
@@ -346,11 +362,61 @@ function NoteDetails({ wall, card, editable, onClose, onCommit, onDelete }: { wa
         <button type="button" className="icon-button" aria-label="Move earlier" disabled={at <= 0} onClick={() => onCommit(placeCard(wall, card.id, placement.containerId, siblings[at - 1].id))}><ArrowUp size={14}/></button>
         <button type="button" className="icon-button" aria-label="Move later" disabled={at >= siblings.length - 1} onClick={() => onCommit(placeCard(wall, card.id, placement.containerId, siblings[at + 2]?.id ?? null))}><ArrowDown size={14}/></button>
       </div>}
+      {card.source?.mode === "character-story" && <div className="sw-provenance"><p>From {wall.characters.find((item) => item.id === card.source!.characterId)?.name ?? "a character"}'s story{card.source.filename ? ` (${card.source.filename})` : ""}{card.source.ai ? ", broken into beats by AI — check the wording against your original" : ", in your own words"}.</p></div>}
       {card.source?.mode === "beat" && <div className="sw-provenance"><p>Came from the Beat Board{card.source.sceneIds?.length ? `, linked to ${card.source.sceneIds.length} ${card.source.sceneIds.length === 1 ? "scene" : "scenes"}` : ""}.</p></div>}
       <p className="sw-hint">Sticky notes stay out of the story breakdown unless you tick "Include sticky notes". Document → Send to Script turns notes into scenes.</p>
       {editable && <div className="sw-detail-actions"><button type="button" className="secondary danger" onClick={onDelete}><Trash2 size={14}/> Delete note</button></div>}
     </form>
   </aside>;
+}
+
+function CharacterStoryDialog({ character, aiSettings, onAiSettings, onClose, onAdd }: {
+  character: StoryWallCharacter; aiSettings: AiSettings | null; onAiSettings?(): void; onClose(): void;
+  onAdd(pieces: StoryPiece[], as: "notes" | "cards", source: { filename?: string; ai: boolean }): void;
+}) {
+  const [text, setText] = useState(""); const [filename, setFilename] = useState<string | undefined>();
+  const [pieces, setPieces] = useState<StoryPiece[] | null>(null); const [ai, setAi] = useState(false);
+  const [chosen, setChosen] = useState<Set<string>>(new Set()); const [as, setAs] = useState<"notes" | "cards">("notes");
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const file = useRef<HTMLInputElement>(null);
+  const show = (list: StoryPiece[], byAi: boolean) => { setPieces(list); setAi(byAi); setChosen(new Set(list.map((piece) => piece.id))); setError(""); };
+  const open = async (picked?: File) => {
+    if (!picked) return;
+    try {
+      const value = /\.docx$/iu.test(picked.name) ? await docxPlainText(new Uint8Array(await picked.arrayBuffer())) : await picked.text();
+      setText(value); setFilename(picked.name); setPieces(null);
+    } catch (problem) { setError(`Couldn't read ${picked.name}: ${problem instanceof Error ? problem.message : String(problem)}`); }
+    if (file.current) file.current.value = "";
+  };
+  const withAi = async () => {
+    setBusy(true); setError("");
+    try { show(await piecesWithAi(aiSettings!, character.name, character.movements, text), true); }
+    catch (problem) { setError(problem instanceof Error ? problem.message : String(problem)); }
+    finally { setBusy(false); }
+  };
+  const selected = (pieces ?? []).filter((piece) => chosen.has(piece.id));
+  return <Modal title={`Import ${character.name}'s story`} eyebrow="Character story" onClose={onClose} width={680}
+    footer={pieces ? <><button className="secondary" onClick={() => setPieces(null)}>Back</button><span style={{ flex: 1 }}/>
+      <button className="primary" disabled={!selected.length} onClick={() => onAdd(selected, as, { filename, ai })}>Add {selected.length} {as === "notes" ? (selected.length === 1 ? "sticky note" : "sticky notes") : (selected.length === 1 ? "card" : "cards")}</button></>
+      : <><button className="secondary" onClick={onClose}>Cancel</button><span style={{ flex: 1 }}/>
+      <button className="secondary" disabled={!text.trim()} onClick={() => show(piecesByParagraph(text), false)}>Break down by paragraph</button>
+      {aiSettings ? <button className="primary" disabled={!text.trim() || busy} onClick={() => void withAi()}><Sparkles size={15}/> {busy ? "Breaking it down…" : "Break into story beats (AI)"}</button>
+        : <button className="secondary" onClick={onAiSettings} title="Add your Anthropic API key to break stories into beats with AI">Set up AI…</button>}</>}>
+    {!pieces ? <>
+      <p>Paste {character.name}'s story — backstory, arc, a character bible entry — or open a file. Then break it down: <b>by paragraph</b> keeps your words exactly; <b>story beats (AI)</b> has Claude split it into beats in the order they happen, using your own API key (only this text is sent).</p>
+      <div className="sw-story-source"><button type="button" className="secondary" onClick={() => file.current?.click()}><FileUp size={14}/> Open a file (.docx, .txt, .md)…</button>{filename && <span>{filename}</span>}</div>
+      <textarea className="sw-story-text" aria-label={`${character.name}'s story`} rows={12} value={text} placeholder={`${character.name} grew up in…`} onChange={(event) => { setText(event.target.value); setPieces(null); }}/>
+      <input ref={file} type="file" accept=".docx,.txt,.md,.markdown,text/plain,text/markdown" hidden onChange={(event) => void open(event.target.files?.[0])}/>
+      {error && <p className="bd-ai-error">{error}</p>}
+    </> : <>
+      <p><b>{pieces.length}</b> {pieces.length === 1 ? "piece" : "pieces"} {ai ? "from Claude (AI-written beats — check them)" : "from your text, kept exactly"}. Untick any you don't want.</p>
+      <div className="sw-two"><Field label="Add as"><select value={as} onChange={(event) => setAs(event.target.value as "notes" | "cards")}>
+        <option value="notes">Sticky notes in Unassigned</option><option value="cards">{character.name}'s cards (on their timeline, in Unassigned)</option></select></Field></div>
+      <ol className="sw-preview sw-story-pieces">{pieces.map((piece) => <li key={piece.id}><label className="sw-check">
+        <input type="checkbox" checked={chosen.has(piece.id)} onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(piece.id); else next.delete(piece.id); setChosen(next); }}/>
+        <span>{piece.title && <b>{piece.title}. </b>}{piece.text}{as === "cards" && piece.movement && <small> · {piece.movement}</small>}</span></label></li>)}</ol>
+    </>}
+  </Modal>;
 }
 
 function CompareDialog({ wall, onClose }: { wall: StoryWall; onClose(): void }) {

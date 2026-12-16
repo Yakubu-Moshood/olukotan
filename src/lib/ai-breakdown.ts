@@ -95,13 +95,13 @@ export function applySuggestions(document: ScreenplayDocument, projectData: Proj
 export class AiError extends Error {}
 
 /** Calls the Anthropic Messages API directly from the app with the user's key. */
-export async function askClaude(settings: AiSettings, prompt: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+export async function askClaude(settings: AiSettings, prompt: string, fetchImpl: typeof fetch = fetch, options: { system?: string; maxTokens?: number } = {}): Promise<string> {
   let response: Response;
   try {
     response = await fetchImpl("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": settings.apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-      body: JSON.stringify({ model: settings.model || DEFAULT_MODEL, max_tokens: 4000, system: SYSTEM, messages: [{ role: "user", content: prompt }] }),
+      body: JSON.stringify({ model: settings.model || DEFAULT_MODEL, max_tokens: options.maxTokens ?? 4000, system: options.system ?? SYSTEM, messages: [{ role: "user", content: prompt }] }),
     });
   } catch { throw new AiError("Couldn't reach the AI service. Check your internet connection and try again."); }
   const body = await response.json().catch(() => null) as { content?: { type: string; text?: string }[]; error?: { message?: string } } | null;

@@ -585,3 +585,8 @@
 .sw-slide.right .sw-thumb{transform:translateX(100%)}
 @media (prefers-reduced-motion: reduce){.sw-thumb{transition:none}}
 .sw-reason{background:#fff8c4;border:1px solid #e9d86a;border-radius:6px;padding:8px 10px;color:#5b4b00;margin:0 0 10px}
+/* Story Wall: importing a character's story */
+.sw-character-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sw-character-head .secondary{display:inline-flex;align-items:center;gap:5px;font-size:12.5px}
+.sw-story-source{display:flex;align-items:center;gap:8px;margin:6px 0 8px}.sw-story-source button{display:inline-flex;align-items:center;gap:5px}.sw-story-source span{color:#6b665c;font-size:12.5px}
+.sw-story-text{width:100%;box-sizing:border-box;font:inherit;font-size:14px;line-height:1.5;padding:10px;border:1px solid #ded5c7;border-radius:6px;resize:vertical}
+.sw-story-pieces{padding-left:8px;list-style:none}.sw-story-pieces .sw-check{align-items:flex-start;color:#272727;font-size:13.5px}.sw-story-pieces .sw-check input{margin-top:3px}.sw-story-pieces small{color:#8a7a52}
