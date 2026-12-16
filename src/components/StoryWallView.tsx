@@ -90,7 +90,28 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
     if (view === "character" && character && columnId) commit(moveInChronology(wall, id, character.id, columnId, beforeId));
     else commit(placeCard(wall, id, columnId, beforeId));
   };
-  const allow = (key: string) => (event: DragEvent) => { if (!editable) return; event.preventDefault(); if (over !== key) setOver(key); };
+  const allow = (key: string) => (event: DragEvent) => { if (!editable) return; event.preventDefault(); event.stopPropagation(); autoScroll(event); if (over !== key) setOver(key); };
+  /** Over a card: the top half drops before it, the bottom half after it (before the next card, or at the end). */
+  const lowerHalf = (event: DragEvent) => { const box = (event.currentTarget as HTMLElement).getBoundingClientRect(); return event.clientY > box.top + box.height / 2; };
+  const allowCard = (id: string) => (event: DragEvent) => allow(`c:${id}:${lowerHalf(event) ? "after" : "before"}`)(event);
+  const dropOnCard = (event: DragEvent, columnId: string | null, list: StoryWallCard[], id: string) => {
+    if (!lowerHalf(event)) { drop(event, columnId, id); return; }
+    const next = list[list.findIndex((item) => item.id === id) + 1];
+    drop(event, columnId, next ? next.id : null);
+  };
+  // While dragging near the edge of the board (or of the Unassigned column, which scrolls on its own), scroll it, so
+  // every card and the end of every column can be reached.
+  const autoScroll = (event: DragEvent) => {
+    const target = event.target as HTMLElement;
+    const scrollers = [target.closest(".sw-column.unassigned"), board.current].filter((item): item is HTMLElement => item instanceof HTMLElement && item.scrollHeight > item.clientHeight + 1 || item instanceof HTMLElement && item.scrollWidth > item.clientWidth + 1);
+    for (const scroller of scrollers) {
+      const box = scroller.getBoundingClientRect(), edge = 70, step = 22;
+      const dy = event.clientY > box.bottom - edge ? step : event.clientY < box.top + edge ? -step : 0;
+      const dx = scroller === board.current ? (event.clientX > box.right - edge ? step : event.clientX < box.left + edge ? -step : 0) : 0;
+      const canY = dy > 0 ? scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1 : dy < 0 ? scroller.scrollTop > 0 : false;
+      if (canY || dx) { scroller.scrollBy({ top: canY ? dy : 0, left: dx }); if (canY) return; }
+    }
+  };
 
   const openImport = async (file?: File) => {
     if (!file) return;
@@ -127,23 +148,23 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
     commit(result.wall); onNotice(`${result.added} ${result.added === 1 ? "card" : "cards"} made from the script's scenes. They're in Unassigned.`);
   };
 
-  const cardView = (item: StoryWallCard, columnId: string | null) => {
+  const cardView = (item: StoryWallCard, columnId: string | null, list: StoryWallCard[]) => {
     if (isNote(item)) return <article key={item.id} role="listitem" tabIndex={0} draggable={editable} aria-label={`Sticky note: ${item.description.split("\n")[0] || "empty"}`}
-      className={`sw-note ${item.id === selected ? "selected" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}` ? "drop-before" : ""}`} style={{ background: item.colour }}
+      className={`sw-note ${item.id === selected ? "selected" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}:before` ? "drop-before" : over === `c:${item.id}:after` ? "drop-after" : ""}`} style={{ background: item.colour }}
       onClick={() => setSelected(item.id)} onKeyDown={(event) => { if (event.key === "Enter") setSelected(item.id); }}
       onDragStart={(event) => { event.dataTransfer.setData("text/olukotan-card", item.id); event.dataTransfer.effectAllowed = "move"; setDragging(item.id); }}
-      onDragEnd={() => { setDragging(null); setOver(null); }} onDragOver={allow(`c:${item.id}`)} onDrop={(event) => drop(event, columnId, item.id)}>
+      onDragEnd={() => { setDragging(null); setOver(null); }} onDragOver={allowCard(item.id)} onDrop={(event) => dropOnCard(event, columnId, list, item.id)}>
       <p>{item.description ? <FormattedText text={item.description}/> : <em>Empty note</em>}</p>
       {item.source?.mode === "beat" && <span className="sw-note-tag">From Beat Board</span>}
     </article>;
     const people = item.participants.map(nameOf).filter(Boolean) as StoryWallCharacter[];
     const owner = nameOf(item.ownerId);
     return <article key={item.id} role="listitem" tabIndex={0} draggable={editable} aria-label={`${item.ref}: ${item.shortTitle}`}
-      className={`sw-card ${item.id === selected ? "selected" : ""} ${item.sharedFrom?.length ? "shared" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}` ? "drop-before" : ""}`}
+      className={`sw-card ${item.id === selected ? "selected" : ""} ${item.sharedFrom?.length ? "shared" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}:before` ? "drop-before" : over === `c:${item.id}:after` ? "drop-after" : ""}`}
       style={owner ? { ["--owner" as string]: owner.color } : undefined}
       onClick={() => setSelected(item.id)} onKeyDown={(event) => { if (event.key === "Enter") setSelected(item.id); }}
       onDragStart={(event) => { event.dataTransfer.setData("text/olukotan-card", item.id); event.dataTransfer.effectAllowed = "move"; setDragging(item.id); }}
-      onDragEnd={() => { setDragging(null); setOver(null); }} onDragOver={allow(`c:${item.id}`)} onDrop={(event) => drop(event, columnId, item.id)}>
+      onDragEnd={() => { setDragging(null); setOver(null); }} onDragOver={allowCard(item.id)} onDrop={(event) => dropOnCard(event, columnId, list, item.id)}>
       <div className="sw-card-head"><span className="sw-ref">{item.ref}</span>{item.status !== "Draft" && <span className={`sw-status s-${item.status.replace(/\s/gu, "-").toLowerCase()}`}>{item.status}</span>}</div>
       <h4>{item.shortTitle || "Untitled scene"}</h4>
       {item.heading && item.heading !== item.shortTitle && <p className="sw-heading">{item.heading}</p>}
@@ -213,7 +234,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
           </div>}</div>
           {view === "wall" && editable && <button className="secondary" onClick={() => setDialog({ kind: "container", name: `${wall.containers[0]?.kind === "act" ? "Act" : "Episode"} ${wall.containers.length + 1}` })}><Plus size={14}/> Add {wall.containers[0]?.kind === "act" ? "act" : "episode"}</button>}
         </div>
-        <div className="sw-board" ref={board} role="list" aria-label={view === "character" ? "Character chronology" : "Story wall"} style={{ ["--zoom" as string]: zoom / 100 }}>
+        <div className="sw-board" ref={board} onDragOver={(event) => { if (dragging) autoScroll(event); }} role="list" aria-label={view === "character" ? "Character chronology" : "Story wall"} style={{ ["--zoom" as string]: zoom / 100 }}>
           {columns.map((column) => <section key={column.id ?? "unassigned"} className={`sw-column ${column.kind === "unassigned" ? "unassigned" : ""} ${over === `z:${column.id}` ? "drop-into" : ""}`}
             aria-label={column.name} onDragOver={allow(`z:${column.id}`)} onDrop={(event) => drop(event, column.id, null)}>
             <div className="sw-column-head"><h4>{column.name}</h4><span>{column.cards.length}</span>
@@ -222,7 +243,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
                 <button className="icon-button" aria-label={`Remove ${column.name}`} title="Remove (its cards go back to Unassigned)" onClick={() => commit(removeContainer(wall, column.id!))}><X size={13}/></button>
               </span>}
             </div>
-            <div className={`sw-drop ${column.cards.length ? "" : "empty"}`}>{column.cards.length ? column.cards.map((item) => cardView(item, column.id)) : "Drop scenes here"}</div>
+            <div className={`sw-drop ${column.cards.length ? "" : "empty"}`}>{column.cards.length ? column.cards.map((item) => cardView(item, column.id, column.cards)) : "Drop scenes here"}</div>
             {view === "wall" && editable && <button className="sw-add-note" aria-label={`Add a sticky note to ${column.name}`} title="Add a sticky note at the end" onClick={() => newNote({ containerId: column.id })}><StickyNote size={13}/> Sticky note</button>}
           </section>)}
         </div>
