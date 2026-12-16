@@ -574,3 +574,6 @@
 @media (max-width: 760px){.sw-compare{grid-template-columns:1fr}}
 .sw-add-note{width:100%;margin-top:6px;display:flex;justify-content:center;align-items:center;gap:5px;padding:6px;border:1px dashed #d7c9b7;border-radius:7px;background:transparent;color:#8a7a52;font-size:12px;cursor:pointer}.sw-add-note:hover{background:#fff8c4;border-color:#e9d86a}
 .sw-column-head h4{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Home: four quick cards; Story Wall button on project cards */
+@media(min-width:1101px){.quick-grid{grid-template-columns:repeat(4,1fr)}}
+.card-footer button{flex:none;margin-left:10px;font-weight:600}
