@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Story Wall</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="story-wall-overrides.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">✦</span><div><h1>Story Wall</h1><p id="projectSubtitle">Visual story development</p></div></div>
+      <div class="top-actions">
+        <label class="search"><span>⌕</span><input id="searchInput" placeholder="Search scenes, IDs, notes…" /></label>
+        <div class="segmented" role="tablist"><button class="view-btn active" data-view="wall">Project wall</button><button class="view-btn" data-view="character">Character story</button></div>
+        <button id="undoBtn" class="icon-btn" title="Undo" disabled>↶</button><button id="redoBtn" class="icon-btn" title="Redo" disabled>↷</button>
+        <span id="saveState" class="save-state">Saved locally</span>
+        <button id="saveBtn" class="dark-btn">Save</button>
+        <button id="exportBtn" class="outline-btn">Export</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar left-panel">
+        <div class="panel-heading"><div><span class="eyebrow">PROJECT</span><h2 id="projectTitle">The Lantern House</h2></div><button id="projectMenuBtn" class="more-btn">•••</button></div>
+        <button id="newProjectTile" class="new-project-tile"><span class="tile-icon">＋</span><span><strong>New project</strong><small>Start a fresh story wall</small></span></button>
+        <button id="newCardBtn" class="primary-btn">＋ New scene card</button>
+        <div class="sidebar-section"><div class="section-label">Characters <span id="characterCount">0</span></div><div id="characterList"></div><button id="addCharacterBtn" class="text-btn">＋ Add character</button></div>
+        <div class="sidebar-section filters"><div class="section-label">Filters</div><select id="movementFilter"><option value="all">All movements</option></select><select id="statusFilter"><option value="all">All statuses</option><option>Draft</option><option>In review</option><option>Approved</option><option>Needs review</option></select><label class="check-row"><input id="unassignedOnly" type="checkbox" /> Unassigned only</label></div>
+        <div class="sidebar-section import-box"><div class="section-label">Bring in a breakdown</div><p>Mode B keeps existing scene entries exactly as written.</p><button id="importBtn" class="outline-btn wide">Import exact breakdown</button><input id="fileInput" type="file" accept=".txt,.md,.markdown" hidden /></div>
+        <div class="sidebar-foot"><span id="cardCount">0 cards</span><span class="dot">•</span><span id="projectFormat">Series</span></div>
+      </aside>
+
+      <section class="board-area">
+        <div class="board-toolbar"><div><span class="eyebrow">ARRANGEMENT</span><h2 id="boardHeading">Main arrangement</h2></div><div class="toolbar-actions"><button id="addContainerBtn" class="outline-btn">＋ Add episode</button><button id="breakdownBtn" class="dark-btn">Generate breakdown</button><button id="printBtn" class="outline-btn">Print cards</button></div></div>
+        <div id="demoNotice" class="demo-notice">Demo project · Explore the workflow, then create your own project from the project menu.</div>
+        <div id="board" class="board" aria-label="Story wall"></div>
+        <div class="board-footer"><span>Drag cards to arrange the audience order</span><span id="boardHint">• Source chronology stays independent</span><span id="zoomLabel">100%</span><input id="zoomRange" type="range" min="80" max="120" value="100" /></div>
+      </section>
+
+      <aside class="sidebar detail-panel"><div class="detail-header"><div><span class="eyebrow">CARD DETAILS</span><h2 id="detailTitle">Select a card</h2></div><button id="closeDetailBtn" class="more-btn">×</button></div><div id="emptyDetails" class="empty-details"><div class="empty-icon">▱</div><h3>Nothing selected</h3><p>Choose a card to inspect its full text, placement, notes and source links.</p></div><form id="detailForm" class="detail-form hidden"><label>Scene ID<input id="detailId" readonly /></label><label>Title<input id="detailShortTitle" /></label><label>Full description<textarea id="detailDescription" rows="6"></textarea></label><div class="two-col"><label>Character<select id="detailCharacter"></select></label><label>Movement<select id="detailMovement"></select></label></div><div class="two-col"><label>Status<select id="detailStatus"><option>Draft</option><option>In review</option><option>Approved</option><option>Needs review</option></select></label><label>Episode<select id="detailContainer"></select></label></div><label>Location / heading<input id="detailHeading" placeholder="INT. — LOCATION — TIME" /></label><label>Notes<textarea id="detailNotes" rows="3" placeholder="Editorial note…"></textarea></label><div class="detail-actions"><button type="button" id="combineBtn" class="outline-btn">Combine shared scene</button><button type="button" id="deleteCardBtn" class="danger-btn">Delete card</button></div></form></aside>
+    </main>
+  </div>
+
+  <dialog id="modal" class="modal"><div id="modalContent"></div></dialog>
+  <input id="jsonInput" type="file" accept="application/json,.json" hidden />
+  <script src="app.js"></script>
+  <script>document.getElementById('newProjectTile').onclick=newProject;</script>
+</body>
+</html>

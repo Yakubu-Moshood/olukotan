@@ -1,0 +1,314 @@
+import type { StoryCardStatus, StoryWall, StoryWallArrangement, StoryWallCard, StoryWallCharacter, StoryWallContainer } from "../types";
+import type { SceneRow } from "./scene-index";
+
+/**
+ * Story Wall: character-led scene cards, arranged into episodes or acts.
+ *
+ * Integrated from the standalone Story Wall prototype (docs/story-wall). The rules it keeps:
+ * - Source cards (what happens) are separate from placements (where a card sits in an arrangement).
+ * - Card ids and visible references (MARA-03) are stable; changing the owner keeps the reference.
+ * - Each character's chronology (movement + order) is independent of presentation order.
+ * - A shared scene keeps both source cards and appears once in the generated breakdown.
+ * - Mode B import keeps the imported text exactly as written.
+ * All functions here are pure: they return a new wall and never change the one passed in.
+ */
+
+export const STORY_COLORS = ["#e3b421", "#8fa9c8", "#b79ac9", "#9aa982", "#d18265", "#d9a19a", "#8fb8a9", "#c5a478"];
+export const STATUSES: StoryCardStatus[] = ["Draft", "In review", "Approved", "Needs review"];
+export const DEFAULT_MOVEMENTS = ["Onset & Complication", "Escalation", "Resolution"];
+export const FORMATS = ["Series", "Web series", "Feature film", "Short film", "Vertical series", "Custom"];
+const NO_OWNER_PREFIX = "SC";
+
+let counter = 0;
+export const storyId = (kind: string) => `${kind}-${Date.now().toString(36)}-${(counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+const isFilm = (format: string) => /film/iu.test(format);
+export const containerKind = (format: string): StoryWallContainer["kind"] => isFilm(format) ? "act" : "episode";
+
+export function createWall(options: { format: string; count: number; runtimeTarget?: string; logline?: string }): StoryWall {
+  const kind = containerKind(options.format);
+  const arrangement: StoryWallArrangement = { id: storyId("arr"), name: "Main arrangement", placements: [] };
+  return {
+    schemaVersion: 1, format: options.format, runtimeTarget: options.runtimeTarget || undefined, logline: options.logline || undefined,
+    characters: [], cards: [], arrangements: [arrangement], activeArrangementId: arrangement.id,
+    containers: Array.from({ length: Math.max(1, Math.min(60, options.count)) }, (_, i) => ({ id: storyId("ctr"), name: `${kind === "act" ? "Act" : "Episode"} ${i + 1}`, kind })),
+  };
+}
+
+export const activeArrangement = (wall: StoryWall) => wall.arrangements.find((item) => item.id === wall.activeArrangementId) ?? wall.arrangements[0];
+const withArrangement = (wall: StoryWall, change: (arrangement: StoryWallArrangement) => StoryWallArrangement): StoryWall => {
+  const current = activeArrangement(wall);
+  return { ...wall, arrangements: wall.arrangements.map((item) => item.id === current.id ? change(item) : item) };
+};
+export const placementOf = (wall: StoryWall, cardId: string) => activeArrangement(wall).placements.find((item) => item.cardId === cardId);
+
+/** Cards in a container, in presentation order; or the unassigned cards (containerId null), in the order they were made. */
+export function cardsIn(wall: StoryWall, containerId: string | null): StoryWallCard[] {
+  const byId = new Map(wall.cards.map((card) => [card.id, card]));
+  if (containerId) return activeArrangement(wall).placements.filter((item) => item.containerId === containerId).flatMap((item) => byId.get(item.cardId) ?? []);
+  const placed = new Set(activeArrangement(wall).placements.map((item) => item.cardId));
+  return wall.cards.filter((card) => !placed.has(card.id));
+}
+
+export function cleanPrefix(text: string) { return text.replace(/[^\p{L}\p{N}]/gu, "").toLocaleUpperCase("en-GB").slice(0, 12); }
+
+export function addCharacter(wall: StoryWall, input: { name: string; prefix?: string; hierarchy?: string }): { wall: StoryWall; character: StoryWallCharacter } {
+  const name = input.name.trim();
+  let prefix = cleanPrefix(input.prefix || name) || "CHAR";
+  // Prefixes must be unique so references stay unambiguous.
+  const used = new Set(wall.characters.map((item) => item.prefix));
+  for (let n = 2; used.has(prefix); n++) prefix = `${cleanPrefix(input.prefix || name) || "CHAR"}${n}`;
+  const character: StoryWallCharacter = { id: storyId("chr"), name, prefix, color: STORY_COLORS[wall.characters.length % STORY_COLORS.length], hierarchy: input.hierarchy ?? (wall.characters.length ? "Supporting" : "Protagonist"), movements: [...DEFAULT_MOVEMENTS] };
+  return { wall: { ...wall, characters: [...wall.characters, character] }, character };
+}
+
+export const updateCharacter = (wall: StoryWall, id: string, patch: Partial<Omit<StoryWallCharacter, "id">>): StoryWall =>
+  ({ ...wall, characters: wall.characters.map((item) => item.id === id ? { ...item, ...patch } : item) });
+
+/** The next visible reference for an owner: MARA-04 after MARA-03. Numbers are never reused, even after a card is deleted. */
+export function nextRef(wall: StoryWall, ownerId: string, taken: string[] = []): string {
+  const prefix = wall.characters.find((item) => item.id === ownerId)?.prefix ?? NO_OWNER_PREFIX;
+  const pattern = new RegExp(`^${prefix}-(\\d+)$`, "u");
+  const highest = Math.max(wall.refCounters?.[prefix] ?? 0, ...[...wall.cards.map((card) => card.ref), ...taken].map((ref) => Number(ref.match(pattern)?.[1] ?? 0)));
+  return `${prefix}-${String(highest + 1).padStart(2, "0")}`;
+}
+
+const nextChronology = (wall: StoryWall) => Math.max(0, ...wall.cards.map((card) => card.chronology)) + 1;
+
+export function addCard(wall: StoryWall, input: Partial<StoryWallCard> = {}): { wall: StoryWall; card: StoryWallCard } {
+  const owner = wall.characters.find((item) => item.id === input.ownerId) ?? (input.ownerId === "" ? undefined : wall.characters[0]);
+  const ownerId = owner?.id ?? "";
+  const card: StoryWallCard = {
+    id: storyId("card"), ref: input.ref ?? nextRef(wall, ownerId), shortTitle: input.shortTitle ?? "New scene", description: input.description ?? "",
+    ownerId, participants: input.participants ?? (ownerId ? [ownerId] : []), movement: input.movement ?? owner?.movements[0] ?? DEFAULT_MOVEMENTS[0],
+    chronology: input.chronology ?? nextChronology(wall), status: input.status ?? "Draft", heading: input.heading, notes: input.notes,
+    source: input.source ?? { mode: "manual" }, sharedFrom: input.sharedFrom,
+  };
+  return { wall: { ...wall, cards: [...wall.cards, card], refCounters: countRef(wall.refCounters, card.ref) }, card };
+}
+
+/** Remembers the highest number used for a reference's prefix. */
+function countRef(counters: StoryWall["refCounters"], ref: string): Record<string, number> {
+  const match = ref.match(/^(.+)-(\d+)$/u); if (!match) return { ...counters };
+  return { ...counters, [match[1]]: Math.max(counters?.[match[1]] ?? 0, Number(match[2])) };
+}
+
+/** Edits a card. Its id and reference never change; a new owner's first movement is used if the old one isn't theirs. */
+export function updateCard(wall: StoryWall, id: string, patch: Partial<Omit<StoryWallCard, "id" | "ref">>): StoryWall {
+  return { ...wall, cards: wall.cards.map((card) => {
+    if (card.id !== id) return card;
+    const next = { ...card, ...patch };
+    if (patch.ownerId !== undefined && patch.ownerId !== card.ownerId) {
+      const owner = wall.characters.find((item) => item.id === patch.ownerId);
+      if (owner && !owner.movements.includes(next.movement)) next.movement = owner.movements[0];
+      next.participants = [...new Set([...(owner ? [owner.id] : []), ...next.participants.filter((p) => p !== card.ownerId)])];
+    }
+    return next;
+  }) };
+}
+
+/** Removes a card and its placements. Shared scenes that came from it keep their record of it. */
+export function deleteCard(wall: StoryWall, id: string): StoryWall {
+  const cleared = { ...wall, cards: wall.cards.filter((card) => card.id !== id) };
+  return { ...cleared, arrangements: cleared.arrangements.map((item) => ({ ...item, placements: item.placements.filter((p) => p.cardId !== id) })) };
+}
+
+/** Places a card in a container (before another card, or at the end), or makes it unassigned (containerId null). */
+export function placeCard(wall: StoryWall, cardId: string, containerId: string | null, beforeCardId: string | null = null): StoryWall {
+  return withArrangement(wall, (arrangement) => {
+    const placements = arrangement.placements.filter((item) => item.cardId !== cardId);
+    if (!containerId) return { ...arrangement, placements };
+    let at = beforeCardId ? placements.findIndex((item) => item.cardId === beforeCardId) : -1;
+    if (at < 0) {
+      // After the last card already in this container, so the container keeps its cards together.
+      const last = placements.map((item) => item.containerId).lastIndexOf(containerId);
+      at = last < 0 ? placements.length : last + 1;
+    }
+    return { ...arrangement, placements: [...placements.slice(0, at), { cardId, containerId }, ...placements.slice(at)] };
+  });
+}
+
+export function addContainer(wall: StoryWall, name: string): StoryWall {
+  return { ...wall, containers: [...wall.containers, { id: storyId("ctr"), name: name.trim(), kind: containerKind(wall.format) }] };
+}
+export const renameContainer = (wall: StoryWall, id: string, name: string): StoryWall => ({ ...wall, containers: wall.containers.map((item) => item.id === id ? { ...item, name } : item) });
+/** Removes an episode or act; its cards become unassigned (nothing is deleted). */
+export function removeContainer(wall: StoryWall, id: string): StoryWall {
+  const cleared = { ...wall, containers: wall.containers.filter((item) => item.id !== id) };
+  return { ...cleared, arrangements: cleared.arrangements.map((item) => ({ ...item, placements: item.placements.filter((p) => p.containerId !== id) })) };
+}
+
+/** Cards on a character's own timeline (as owner or participant), in story chronology. */
+export function chronologyFor(wall: StoryWall, characterId: string, movement?: string): StoryWallCard[] {
+  return wall.cards.filter((card) => (card.ownerId === characterId || card.participants.includes(characterId)) && (!movement || card.movement === movement))
+    .sort((a, b) => a.chronology - b.chronology);
+}
+
+/** Moves a card on a character's timeline: into a movement, before another card (or last). Presentation order is untouched. */
+export function moveInChronology(wall: StoryWall, cardId: string, characterId: string, movement: string, beforeCardId: string | null = null): StoryWall {
+  const line = chronologyFor(wall, characterId).filter((card) => card.id !== cardId);
+  const moving = wall.cards.find((card) => card.id === cardId); if (!moving) return wall;
+  const character = wall.characters.find((item) => item.id === characterId);
+  const order = character ? character.movements : DEFAULT_MOVEMENTS;
+  const rank = (card: StoryWallCard) => Math.max(0, order.indexOf(card.id === cardId ? movement : card.movement));
+  // Insert before the given card, or after the last card in the target movement.
+  let at = beforeCardId ? line.findIndex((card) => card.id === beforeCardId) : -1;
+  if (at < 0) { const after = line.filter((card) => rank(card) <= order.indexOf(movement)).at(-1); at = after ? line.indexOf(after) + 1 : 0; }
+  const sequence = [...line.slice(0, at), { ...moving, movement }, ...line.slice(at)];
+  // Renumber only this timeline's cards, reusing their existing chronology slots in order.
+  const slots = sequence.map((card) => card.chronology).sort((a, b) => a - b);
+  const updates = new Map(sequence.map((card, i) => [card.id, { movement: card.id === cardId ? movement : card.movement, chronology: slots[i] }]));
+  return { ...wall, cards: wall.cards.map((card) => updates.has(card.id) ? { ...card, ...updates.get(card.id)! } : card) };
+}
+
+/**
+ * Combines a card with another that's the same encounter. Both source cards are kept: the first becomes
+ * the shared scene (listing both sources and all participants); the other is taken off the wall and marked Needs review.
+ */
+export function combineCards(wall: StoryWall, cardId: string, otherId: string, description: string): StoryWall {
+  const card = wall.cards.find((item) => item.id === cardId), other = wall.cards.find((item) => item.id === otherId);
+  if (!card || !other || card.id === other.id) return wall;
+  const sources = [...new Set([...(card.sharedFrom?.length ? card.sharedFrom : [card.id]), ...(other.sharedFrom?.length ? other.sharedFrom : [other.id])])];
+  let next = updateCard(wall, card.id, { sharedFrom: sources, participants: [...new Set([...card.participants, ...other.participants, ...(other.ownerId ? [other.ownerId] : [])])], description, shortTitle: card.shortTitle.startsWith("Shared: ") ? card.shortTitle : `Shared: ${card.shortTitle}` });
+  next = updateCard(next, other.id, { status: "Needs review" });
+  return placeCard(next, other.id, null);
+}
+
+// ── Mode B: exact breakdown import ────────────────────────────────────────────────────────────
+
+export interface ImportEntry { ref: string; text: string }
+
+/** Finds numbered ("1." / "2)") or referenced ("MARA-03") entries; following lines join the entry. Text is kept exactly. */
+export function parseEntries(text: string): ImportEntry[] {
+  const out: ImportEntry[] = []; let current: ImportEntry | null = null;
+  for (const line of text.replace(/\r/gu, "").split("\n")) {
+    const match = line.match(/^\s*(?:(\d+)[.)]|([A-Z][A-Z0-9_]+-\d+))\s+(.+)$/u);
+    if (match) { if (current) out.push(current); current = { ref: match[2] ?? "", text: match[3] }; }
+    else if (current && line.trim()) current.text += `\n${line}`;
+  }
+  if (current) out.push(current);
+  return out.length ? out : text.trim() ? [{ ref: "", text: text.trim() }] : [];
+}
+
+/** Commits import entries as unassigned cards, in one step. References in the file are kept; missing ones are made from the owner. */
+export function importEntries(wall: StoryWall, entries: ImportEntry[], ownerId: string, filename: string, importedAt = new Date().toISOString()): StoryWall {
+  let next = wall; const taken: string[] = [];
+  const existing = new Set(wall.cards.map((card) => card.ref));
+  for (const entry of entries) {
+    // A reference from the file is kept unless another card already uses it.
+    const ref = entry.ref && !existing.has(entry.ref) && !taken.includes(entry.ref) ? entry.ref : nextRef(next, ownerId, taken);
+    taken.push(ref);
+    next = addCard(next, { ownerId, ref, shortTitle: "Imported scene", description: entry.text, source: { mode: "B", filename, importedAt } }).wall;
+  }
+  return next;
+}
+
+/**
+ * One card per script scene (not omitted, not already on the wall), linked to its scene. The heading is the title; the
+ * description is the scene's summary or, without one, its first action line, copied exactly.
+ */
+export function cardsFromScript(wall: StoryWall, rows: SceneRow[], ownerId = "", firstAction: (row: SceneRow) => string = () => ""): { wall: StoryWall; added: number } {
+  const linked = new Set(wall.cards.map((card) => card.source?.sceneId).filter(Boolean));
+  let next = wall, added = 0;
+  const importedAt = new Date().toISOString();
+  for (const row of rows) {
+    if (row.omitted || linked.has(row.sceneId)) continue;
+    next = addCard(next, { ownerId, shortTitle: row.heading, heading: row.heading, description: row.summary || firstAction(row), source: { mode: "script", sceneId: row.sceneId, importedAt } }).wall;
+    added++;
+  }
+  return { wall: next, added };
+}
+
+// ── Generated breakdown ───────────────────────────────────────────────────────────────────────
+
+/** Placed cards in presentation order (container order, then placement order); a shared scene appears once. */
+export function presentationOrder(wall: StoryWall): { card: StoryWallCard; container: StoryWallContainer }[] {
+  const seen = new Set<string>(); const out: { card: StoryWallCard; container: StoryWallContainer }[] = [];
+  for (const container of wall.containers) for (const card of cardsIn(wall, container.id)) {
+    const key = card.sharedFrom?.length ? [...card.sharedFrom].sort().join("|") : card.id;
+    if (seen.has(key)) continue; seen.add(key); out.push({ card, container });
+  }
+  return out;
+}
+
+/** The story breakdown as Markdown, in presentation order. Editorial notes are left out. */
+export function breakdownMarkdown(title: string, wall: StoryWall, options: { includeRefs?: boolean } = {}): string {
+  const lines = [`# ${title}`, ""];
+  if (wall.logline) lines.push(`*${wall.logline}*`, "");
+  let current = "", n = 0;
+  for (const { card, container } of presentationOrder(wall)) {
+    if (container.id !== current) { current = container.id; lines.push(`## ${container.name}`, ""); }
+    n++;
+    const heading = card.heading && card.heading !== card.shortTitle ? ` — ${card.heading}` : "";
+    lines.push(`${n}. **${card.shortTitle || card.ref}**${options.includeRefs ? ` (${card.ref})` : ""}${heading}`, "", card.description.trim() ? card.description.trim().split("\n").map((line) => `   ${line}`).join("\n") : "   *(no description)*", "");
+  }
+  if (!n) lines.push("*No cards are placed in an episode or act yet.*", "");
+  return lines.join("\n");
+}
+
+// ── Backup and validation ─────────────────────────────────────────────────────────────────────
+
+/** Checks a wall read from a file or an older project before it is used. Throws with a readable reason. */
+export function validateWall(value: unknown): StoryWall {
+  const wall = value as StoryWall;
+  if (!wall || typeof wall !== "object" || wall.schemaVersion !== 1) throw new Error("This isn't a Story Wall backup Olukotan can read (unknown version).");
+  if (!Array.isArray(wall.cards) || !Array.isArray(wall.characters) || !Array.isArray(wall.containers) || !Array.isArray(wall.arrangements) || !wall.arrangements.length) throw new Error("This Story Wall backup is missing its cards, characters, episodes or arrangement.");
+  const ids = new Set(wall.cards.map((card) => card.id));
+  if (ids.size !== wall.cards.length) throw new Error("This Story Wall backup has two cards with the same id.");
+  if (!wall.arrangements.some((item) => item.id === wall.activeArrangementId)) return { ...wall, activeArrangementId: wall.arrangements[0].id };
+  return wall;
+}
+
+/** Reads a backup made by the standalone Story Wall prototype (placement stored on each card) into the integrated model. */
+export function fromPrototype(value: Record<string, unknown>): StoryWall {
+  const raw = value as { schemaVersion?: number; format?: string; runtimeTarget?: string; logline?: string; characters?: StoryWallCharacter[]; containers?: { id: string; name: string; kind?: string }[]; cards?: (StoryWallCard & { containerId?: string | null; position?: number })[]; arrangementName?: string };
+  if (raw.schemaVersion !== 1 || !Array.isArray(raw.cards) || !Array.isArray(raw.characters)) throw new Error("This isn't a Story Wall backup Olukotan can read.");
+  const containers = (raw.containers ?? []).map((item) => ({ id: String(item.id), name: item.name, kind: (item.kind === "act" ? "act" : "episode") as StoryWallContainer["kind"] }));
+  const placements = [...raw.cards].filter((card) => card.containerId && containers.some((item) => item.id === card.containerId)).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    .sort((a, b) => containers.findIndex((c) => c.id === a.containerId) - containers.findIndex((c) => c.id === b.containerId)).map((card) => ({ cardId: String(card.id), containerId: String(card.containerId) }));
+  const arrangement = { id: storyId("arr"), name: raw.arrangementName || "Main arrangement", placements };
+  return {
+    schemaVersion: 1, format: raw.format ?? "Series", runtimeTarget: raw.runtimeTarget, logline: raw.logline, containers,
+    characters: raw.characters.map((item) => ({ ...item, id: String(item.id), movements: item.movements?.length ? item.movements : [...DEFAULT_MOVEMENTS] })),
+    cards: raw.cards.map(({ containerId: _c, position: _p, ...card }) => ({ ...card, id: String(card.id), participants: (card.participants ?? []).map(String), status: STATUSES.includes(card.status) ? card.status : "Draft", source: card.source ? { ...card.source, mode: "B" as const } : { mode: "manual" as const } })),
+    arrangements: [arrangement], activeArrangementId: arrangement.id,
+  };
+}
+
+// ── Demo (never saved into a project) ─────────────────────────────────────────────────────────
+
+/** A clearly fictional demo wall for exploring the workflow. The view keeps it in memory only. */
+export function demoWall(): StoryWall {
+  let wall = createWall({ format: "Series", count: 3, runtimeTarget: "45–55 min", logline: "A family navigates a changing city while holding onto one another." });
+  const mara = addCharacter(wall, { name: "Mara", hierarchy: "Protagonist" }); wall = mara.wall;
+  const jonah = addCharacter(wall, { name: "Jonah", hierarchy: "Main" }); wall = jonah.wall;
+  const nia = addCharacter(wall, { name: "Nia", hierarchy: "Supporting" }); wall = nia.wall;
+  const [e1, e2] = wall.containers;
+  const cards: [StoryWallCharacter, string, string, string, string | null][] = [
+    [mara.character, "The unopened letter", "Mara finds a letter tucked beneath the loose floorboard and recognises the handwriting before she reads it.", DEFAULT_MOVEMENTS[0], null],
+    [jonah.character, "A light left on", "Jonah leaves the porch light burning through the night, hoping someone will find their way home.", DEFAULT_MOVEMENTS[0], null],
+    [mara.character, "The new arrangement", "Mara asks Jonah to take the early shift. He hears the request as an accusation and walks out.", DEFAULT_MOVEMENTS[1], e1.id],
+    [nia.character, "At the market", "Nia brings news from the market, but stops short of saying who sent her.", DEFAULT_MOVEMENTS[0], e1.id],
+    [mara.character, "A name spoken aloud", "Mara finally says the name she has been avoiding. Jonah understands what the letter means.", DEFAULT_MOVEMENTS[2], e2.id],
+  ];
+  for (const [owner, shortTitle, description, movement, container] of cards) {
+    const made = addCard(wall, { ownerId: owner.id, shortTitle, description, movement }); wall = made.wall;
+    if (container) wall = placeCard(wall, made.card.id, container);
+  }
+  return wall;
+}
+
+// ── Undo / redo ───────────────────────────────────────────────────────────────────────────────
+
+export interface WallHistory { past: StoryWall[]; future: StoryWall[] }
+export const HISTORY_LIMIT = 40;
+/** Records the wall before a change. */
+export const pushHistory = (history: WallHistory, before: StoryWall): WallHistory => ({ past: [...history.past, before].slice(-HISTORY_LIMIT), future: [] });
+export function undoWall(history: WallHistory, current: StoryWall): { history: WallHistory; wall: StoryWall } | null {
+  const previous = history.past.at(-1); if (!previous) return null;
+  return { history: { past: history.past.slice(0, -1), future: [...history.future, current] }, wall: previous };
+}
+export function redoWall(history: WallHistory, current: StoryWall): { history: WallHistory; wall: StoryWall } | null {
+  const next = history.future.at(-1); if (!next) return null;
+  return { history: { past: [...history.past, current], future: history.future.slice(0, -1) }, wall: next };
+}

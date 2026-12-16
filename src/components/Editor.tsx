@@ -44,6 +44,7 @@ import { ShotListView } from "./ShotListView";
 import { ProductionReportView } from "./ProductionReportView";
 import { ContactsView } from "./ContactsView";
 import { BudgetView } from "./BudgetView";
+import { StoryWallView } from "./StoryWallView";
 import { budgetCsv, topSheet } from "../lib/budget";
 import { contactsCsv } from "../lib/contacts";
 import { shotListCsv } from "../lib/shots";
@@ -100,7 +101,7 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "beats" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget">("script");
+  const [view, setView] = useState<"script" | "cards" | "beats" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall">("script");
   // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
   const [showTags, setShowTags] = useState(true);
   const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);
@@ -510,6 +511,16 @@ export function Editor(props: EditorProps) {
     try { const path = await saveFileAs(`${safeTitle} - Budget.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Budget saved to ${path}`); }
     catch (error) { setNotice(`Couldn't save the budget: ${error instanceof Error ? error.message : String(error)}`); }
   };
+  /** A scene's first action line, as written (Story Wall cards made from the script use it when there's no summary). */
+  const firstActionOf = (row: { elementIndex: number; endIndex: number }) => {
+    const element = document.elements.slice(row.elementIndex + 1, row.endIndex).find((item) => item.type === "action" && visibleText(item.text).trim());
+    return element ? visibleText(element.text).trim() : "";
+  };
+  const saveStoryWallText = async (name: string, text: string, kind: "md" | "json") => {
+    const safe = name.replace(/[<>:"/\\|?*]/gu, "");
+    try { const path = await saveFileAs(safe, kind === "json" ? text : "\ufeff" + text, kind === "json" ? "Story Wall backup" : "Markdown document", [kind]); if (path) setNotice(`Saved ${path}`); }
+    catch (error) { setNotice(`Couldn't save: ${error instanceof Error ? error.message : String(error)}`); }
+  };
   const clearSchedule = (clear: () => void) => setConfirm({ title: "Clear Schedule", message: "Take every scene off its shoot day and remove the shoot days? The board's Undo button brings them back.", confirmLabel: "Clear", danger: true, onConfirm: clear });
   // AI tag suggestions (the key stays on this device; see lib/ai-breakdown.ts).
   const [aiSettings, setAiSettings] = useState<AiSettings | null>(() => { try { return loadAiSettings(); } catch { return null; } });
@@ -822,6 +833,7 @@ export function Editor(props: EditorProps) {
       { id: "view.script", label: "Script", checked: view === "script", run: () => setView("script") },
       { id: "view.cards", label: "Index Cards", checked: view === "cards", run: () => setView("cards") },
       { id: "view.beats", label: "Beat Board", checked: view === "beats", run: () => setView("beats") },
+      { id: "view.storywall", label: "Story Wall", checked: view === "storywall", run: () => setView("storywall") },
       { id: "view.breakdown", label: "Breakdown", checked: view === "breakdown", run: () => setView("breakdown") },
       { id: "view.stripboard", label: "Stripboard", checked: view === "stripboard", run: () => setView("stripboard") },
       { id: "view.callsheet", label: "Call Sheet", checked: view === "callsheet", run: () => setView("callsheet") },
@@ -1092,6 +1104,8 @@ export function Editor(props: EditorProps) {
         {view === "contacts" && <ContactsView sheets={breakdownSheets} schedule={projectData.schedule} readOnly={project.readOnly} onChange={(schedule) => commitData({ ...projectData, schedule })} onExport={() => void exportContacts()}/>}
         {view === "budget" && <BudgetView sheets={breakdownSheets} title={project.manifest.title} onNotice={(text) => setNotice(text, 3500)} schedule={projectData.schedule} items={breakdownItems(projectData)} readOnly={project.readOnly} onExport={() => void exportBudget()}
           onChange={(schedule, items) => commitData({ ...projectData, schedule, breakdown: { ...projectData.breakdown, items } })}/>}
+        {view === "storywall" && <StoryWallView wall={projectData.storyWall} rows={sceneRows} sceneText={firstActionOf} title={project.manifest.title} readOnly={project.readOnly}
+          onChange={(storyWall) => commitData({ ...projectData, storyWall })} onJump={(index) => focusElement(index)} onNotice={(text) => setNotice(text, 4000)} onSaveText={saveStoryWallText}/>}
         {view === "beats" && <BeatBoard beats={projectData.beats} scenes={sceneRows} onChange={updateBeats} onCreateScene={(beat) => insertScenesFromBeats([beat])} onJump={jumpToScene}/>}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}
       </main>
