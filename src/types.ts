@@ -238,7 +238,12 @@ export interface StoryWallCard {
   sharedFrom?: string[];
 }
 /** Placements in presentation order. A card with no placement is unassigned. */
-export interface StoryWallArrangement { id: string; name: string; placements: { cardId: string; containerId: string }[] }
+/**
+ * `scene` is the card's scene number in this arrangement ("EP-01 Sc.03"), given once the writer confirms the episode.
+ * It sits on the placement, not the card, so the character's reference (JOCHEBED-01) is never changed: taking the card
+ * out of the episode removes the scene number and the reference shows again.
+ */
+export interface StoryWallArrangement { id: string; name: string; placements: { cardId: string; containerId: string; scene?: string }[] }
 export interface StoryWall {
   schemaVersion: 1;
   format: string; runtimeTarget?: string; logline?: string;

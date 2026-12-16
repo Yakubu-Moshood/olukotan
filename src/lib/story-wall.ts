@@ -118,6 +118,9 @@ export function deleteCard(wall: StoryWall, id: string): StoryWall {
 /** Places a card in a container (before another card, or at the end), or makes it unassigned (containerId null). */
 export function placeCard(wall: StoryWall, cardId: string, containerId: string | null, beforeCardId: string | null = null): StoryWall {
   return withArrangement(wall, (arrangement) => {
+    const previous = arrangement.placements.find((item) => item.cardId === cardId);
+    // Reordering within the same episode keeps the scene number; moving to another episode (or Unassigned) drops it.
+    const keep = previous && previous.containerId === containerId && previous.scene ? { scene: previous.scene } : {};
     const placements = arrangement.placements.filter((item) => item.cardId !== cardId);
     if (!containerId) return { ...arrangement, placements };
     let at = beforeCardId ? placements.findIndex((item) => item.cardId === beforeCardId) : -1;
@@ -126,7 +129,7 @@ export function placeCard(wall: StoryWall, cardId: string, containerId: string |
       const last = placements.map((item) => item.containerId).lastIndexOf(containerId);
       at = last < 0 ? placements.length : last + 1;
     }
-    return { ...arrangement, placements: [...placements.slice(0, at), { cardId, containerId }, ...placements.slice(at)] };
+    return { ...arrangement, placements: [...placements.slice(0, at), { cardId, containerId, ...keep }, ...placements.slice(at)] };
   });
 }
 
@@ -290,6 +293,47 @@ export function presentationOrder(wall: StoryWall, options: { includeNotes?: boo
   return out;
 }
 
+// ── Scene numbers (EP-01 Sc.01) ───────────────────────────────────────────────────────────────
+
+const two = (n: number) => String(n).padStart(2, "0");
+/** "EP-01" for the first episode, "ACT-02" for the second act (counted among containers of the same kind). */
+export function containerCode(wall: StoryWall, containerId: string): string {
+  const container = wall.containers.find((item) => item.id === containerId);
+  const kind = container?.kind ?? "episode";
+  const n = wall.containers.filter((item) => item.kind === kind).findIndex((item) => item.id === containerId) + 1;
+  return `${kind === "act" ? "ACT" : "EP"}-${two(Math.max(1, n))}`;
+}
+export const sceneLabel = (wall: StoryWall, containerId: string, n: number) => `${containerCode(wall, containerId)} Sc.${two(n)}`;
+export const sceneOf = (wall: StoryWall, cardId: string) => placementOf(wall, cardId)?.scene;
+export const hasScenes = (wall: StoryWall, containerId?: string) => activeArrangement(wall).placements.some((item) => item.scene && (!containerId || item.containerId === containerId));
+
+/** Numbers the scene cards in an episode in their current order (EP-01 Sc.01, Sc.02 …); sticky notes are skipped. Renumbers if already numbered. */
+export function numberScenes(wall: StoryWall, containerId: string): StoryWall {
+  const scenes = cardsIn(wall, containerId).filter((card) => !isNote(card)).map((card) => card.id);
+  return withArrangement(wall, (arrangement) => ({ ...arrangement, placements: arrangement.placements.map((item) => {
+    const at = item.containerId === containerId ? scenes.indexOf(item.cardId) : -1;
+    return at < 0 ? item : { ...item, scene: sceneLabel(wall, containerId, at + 1) };
+  }) }));
+}
+
+/** Sets or (with an empty value) clears one card's scene number. Only cards placed in an episode or act can have one. */
+export function setScene(wall: StoryWall, cardId: string, scene: string | undefined): StoryWall {
+  const value = scene?.trim();
+  return withArrangement(wall, (arrangement) => ({ ...arrangement, placements: arrangement.placements.map((item) => {
+    if (item.cardId !== cardId) return item;
+    const { scene: _old, ...rest } = item;
+    return value ? { ...rest, scene: value } : rest;
+  }) }));
+}
+
+/** Clears every scene number in an episode; the character references show again. */
+export function clearScenes(wall: StoryWall, containerId: string): StoryWall {
+  return withArrangement(wall, (arrangement) => ({ ...arrangement, placements: arrangement.placements.map((item) => {
+    if (item.containerId !== containerId || !item.scene) return item;
+    const { scene: _old, ...rest } = item; return rest;
+  }) }));
+}
+
 /** The story breakdown as Markdown, in presentation order. Editorial notes are left out. */
 export function breakdownMarkdown(title: string, wall: StoryWall, options: { includeRefs?: boolean; includeNotes?: boolean } = {}): string {
   const lines = [`# ${title}`, ""];
@@ -300,7 +344,8 @@ export function breakdownMarkdown(title: string, wall: StoryWall, options: { inc
     if (isNote(card)) { lines.push(`> **Note:** ${card.description.trim().split("\n").join("\n> ")}`, ""); continue; }
     n++;
     const heading = card.heading && card.heading !== card.shortTitle ? ` — ${card.heading}` : "";
-    lines.push(`${n}. **${card.shortTitle || card.ref}**${options.includeRefs ? ` (${card.ref})` : ""}${heading}`, "", card.description.trim() ? card.description.trim().split("\n").map((line) => `   ${line}`).join("\n") : "   *(no description)*", "");
+    const scene = sceneOf(wall, card.id);
+    lines.push(`${n}. ${scene ? `${scene} · ` : ""}**${card.shortTitle || card.ref}**${options.includeRefs ? ` (${card.ref})` : ""}${heading}`, "", card.description.trim() ? card.description.trim().split("\n").map((line) => `   ${line}`).join("\n") : "   *(no description)*", "");
   }
   if (!n && !lines.some((line) => line.startsWith("> **Note"))) lines.push("*No cards are placed in an episode or act yet.*", "");
   return lines.join("\n");
