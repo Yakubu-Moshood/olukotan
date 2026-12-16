@@ -597,3 +597,15 @@
 .sw-sidebar-toggle{flex:0 0 auto;color:#6b6257;margin-right:4px}.sw-format-hint{display:block;margin-top:3px;font-size:11px;color:#8a8177;font-weight:400}
 .sw-body.no-left{grid-template-columns:minmax(0,1fr) auto}
 @media (max-width: 1100px){.sw-body.no-left{grid-template-columns:minmax(0,1fr)}}
+/* Formatted multi-line text box (Story Wall card text and sticky notes). */
+.sw-rich{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:7px 9px;border:1px solid var(--sw-line,#ded5c7);border-radius:7px;background:#fff;font:inherit;font-size:13.5px;font-weight:400;line-height:1.45;color:var(--sw-ink,#272727);white-space:pre-wrap;overflow-wrap:anywhere;max-height:22em;overflow-y:auto;outline:none;cursor:text;text-transform:none;letter-spacing:normal}
+.sw-rich:focus{border-color:var(--sw-accent,#ce921c);box-shadow:0 0 0 2px #ce921c33}
+.sw-rich[contenteditable="false"]{background:#f6f2ec;cursor:default}
+.sw-rich.is-empty::before{content:attr(data-placeholder);color:#9b948b;pointer-events:none;position:absolute}
+.sw-rich .rt-b{font-weight:700}.sw-rich .rt-i{font-style:italic}.sw-rich .rt-u{text-decoration:underline}
+/* Unassigned scrolls on its own, so its cards can be browsed while the episodes stay still. */
+@media (min-width: 761px){
+  .sw-column.unassigned{position:sticky;top:0;align-self:flex-start;max-height:100%;overflow-y:auto;overscroll-behavior:contain;z-index:2;box-sizing:border-box}
+  .sw-column.unassigned .sw-column-head{position:sticky;top:-9px;z-index:1;background:#f8f0df;margin:-9px -9px 0;padding:9px 9px 6px}
+}
+.sw-desc,.sw-note p{white-space:pre-line}

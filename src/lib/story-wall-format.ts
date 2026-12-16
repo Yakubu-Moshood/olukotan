@@ -8,7 +8,11 @@ import { toggleMarkers, type Style } from "./rich-text";
  * The toolbar's B/I/U and Format → Font act on the Story Wall box you were last typing in, unless you have clicked
  * into the script since.
  */
-let lastField: HTMLTextAreaElement | null = null;
+let lastField: HTMLElement | null = null;
+/** Formatted boxes (RichTextArea) register how to toggle a style on their selection. */
+const richFields = new WeakMap<HTMLElement, (style: Style) => void>();
+export function registerRichField(element: HTMLElement, toggle: (style: Style) => void) { richFields.set(element, toggle); return () => { richFields.delete(element); }; }
+const isStoryWallField = (element: Element | null): boolean => element instanceof HTMLElement && element.dataset.swRich !== undefined;
 let listening = false;
 
 function listen() {
@@ -16,7 +20,7 @@ function listen() {
   listening = true;
   document.addEventListener("focusin", (event) => {
     const target = event.target as HTMLElement | null;
-    if (target instanceof HTMLTextAreaElement && target.dataset.swRich !== undefined) lastField = target;
+    if (target && isStoryWallField(target)) lastField = target;
     else if (target && (target.isContentEditable || target.tagName === "TEXTAREA" || target.tagName === "INPUT")) lastField = null;
   });
 }
@@ -34,10 +38,12 @@ export function formatField(field: HTMLTextAreaElement, style: Style) {
 /** Formats the Story Wall box in use; false when none is (the script editor handles the command instead). */
 export function formatStoryWallField(style: Style): boolean {
   const active = document.activeElement;
-  const field = active instanceof HTMLTextAreaElement && active.dataset.swRich !== undefined ? active : lastField?.isConnected && !lastField.disabled ? lastField : null;
+  const field = active instanceof HTMLElement && isStoryWallField(active) ? active : lastField?.isConnected ? lastField : null;
   if (!field) return false;
-  formatField(field, style);
-  return true;
+  const rich = richFields.get(field);
+  if (rich) { rich(style); return true; }
+  if (field instanceof HTMLTextAreaElement && !field.disabled) { formatField(field, style); return true; }
+  return false;
 }
 
 /** Ctrl/Cmd+B, I, U inside a Story Wall text box. */
