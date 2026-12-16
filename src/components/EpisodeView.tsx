@@ -1,0 +1,86 @@
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import { ChevronLeft, ChevronRight, Printer, X } from "lucide-react";
+import { cardsIn, isNote, placeCard, sceneOf } from "../lib/story-wall";
+import { printNode } from "../lib/print-node";
+import type { StoryWall, StoryWallCard } from "../types";
+
+/**
+ * One episode (or act) on its own screen, as big cards in rows (3–6 per row), to read the episode as a whole once it's
+ * arranged. Cards show their full text. Dragging a card onto another reorders the episode (left half: before it; right
+ * half: after it), exactly as on the wall. Double-click a card to edit it on the wall.
+ */
+export function EpisodeView({ wall, containerId, editable, showRefs, onCommit, onClose, onOpenCard, onSwitch, renderText }: {
+  wall: StoryWall; containerId: string; editable: boolean; showRefs: boolean;
+  onCommit(wall: StoryWall): void; onClose(): void; onOpenCard(cardId: string): void; onSwitch(containerId: string): void;
+  renderText(text: string): React.ReactNode;
+}) {
+  const container = wall.containers.find((item) => item.id === containerId);
+  const index = wall.containers.findIndex((item) => item.id === containerId);
+  const cards = cardsIn(wall, containerId);
+  const [perRow, setPerRow] = useState(() => { try { const n = Number(localStorage.getItem("olukotan-storywall-per-row")); return n >= 3 && n <= 6 ? n : 5; } catch { return 5; } });
+  const choosePerRow = (n: number) => { setPerRow(n); try { localStorage.setItem("olukotan-storywall-per-row", String(n)); } catch { /* this session only */ } };
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const grid = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      if (event.altKey && event.key === "ArrowRight" && wall.containers[index + 1]) onSwitch(wall.containers[index + 1].id);
+      if (event.altKey && event.key === "ArrowLeft" && wall.containers[index - 1]) onSwitch(wall.containers[index - 1].id);
+    };
+    document.addEventListener("keydown", key); return () => document.removeEventListener("keydown", key);
+  }, [index, onClose, onSwitch, wall.containers]);
+
+  if (!container) return null;
+  const rightHalf = (event: DragEvent) => { const box = (event.currentTarget as HTMLElement).getBoundingClientRect(); return event.clientX > box.left + box.width / 2; };
+  const drop = (event: DragEvent, target: StoryWallCard) => {
+    event.preventDefault(); event.stopPropagation();
+    const id = event.dataTransfer.getData("text/olukotan-card") || dragging; setDragging(null); setOver(null);
+    if (!id || id === target.id || !editable) return;
+    const before = rightHalf(event) ? cards[cards.findIndex((item) => item.id === target.id) + 1]?.id ?? null : target.id;
+    if (before === id) return;
+    onCommit(placeCard(wall, id, containerId, before));
+  };
+  let sceneCount = 0;
+
+  return <div className="ep-view" role="dialog" aria-modal="true" aria-label={`${container.name} on its own`}>
+    <header className="ep-top">
+      <button className="icon-button" aria-label="Previous episode" title="Previous (Alt+←)" disabled={index <= 0} onClick={() => onSwitch(wall.containers[index - 1].id)}><ChevronLeft size={18}/></button>
+      <div className="ep-title"><h2>{container.name}</h2><span>{cards.filter((item) => !isNote(item)).length} scenes{cards.some(isNote) ? ` · ${cards.filter(isNote).length} sticky notes` : ""}</span></div>
+      <button className="icon-button" aria-label="Next episode" title="Next (Alt+→)" disabled={index >= wall.containers.length - 1} onClick={() => onSwitch(wall.containers[index + 1].id)}><ChevronRight size={18}/></button>
+      <span className="ep-spacer"/>
+      <label className="ep-per-row">Cards per row<select value={perRow} onChange={(event) => choosePerRow(Number(event.target.value))}>{[3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+      <button className="secondary" onClick={() => grid.current && printNode(grid.current, "A4 landscape")}><Printer size={15}/> Print</button>
+      <button className="icon-button" aria-label="Close episode view" title="Close (Esc)" onClick={onClose}><X size={19}/></button>
+    </header>
+    <div className="ep-scroll">
+      <div ref={grid} className="ep-grid" style={{ ["--per-row" as string]: perRow }} data-title={container.name}>
+        <h2 className="ep-print-title">{container.name}</h2>
+        {cards.length ? cards.map((card) => {
+          const scene = isNote(card) ? undefined : sceneOf(wall, card.id);
+          const owner = wall.characters.find((item) => item.id === card.ownerId);
+          if (!isNote(card)) sceneCount += 1;
+          const side = over === `${card.id}:before` ? "drop-before" : over === `${card.id}:after` ? "drop-after" : "";
+          return <article key={card.id} className={`ep-card ${isNote(card) ? "note" : ""} ${card.id === dragging ? "dragging" : ""} ${side}`}
+            style={isNote(card) ? { background: card.colour } : owner ? { ["--owner" as string]: owner.color } : undefined}
+            draggable={editable} aria-label={isNote(card) ? "Sticky note" : `${scene ?? card.ref}: ${card.shortTitle}`}
+            title="Drag to reorder · double-click to edit on the wall"
+            onDoubleClick={() => onOpenCard(card.id)}
+            onDragStart={(event) => { event.dataTransfer.setData("text/olukotan-card", card.id); event.dataTransfer.effectAllowed = "move"; setDragging(card.id); }}
+            onDragEnd={() => { setDragging(null); setOver(null); }}
+            onDragOver={(event) => { if (!editable) return; event.preventDefault(); const key = `${card.id}:${rightHalf(event) ? "after" : "before"}`; if (over !== key) setOver(key); }}
+            onDrop={(event) => drop(event, card)}>
+            {isNote(card) ? <p className="ep-text">{renderText(card.description)}</p> : <>
+              <div className="ep-head"><span className="ep-num">{scene ?? card.ref}</span>{scene && showRefs && <span className="ep-ref">{card.ref}</span>}<span className="ep-order">#{sceneCount}</span></div>
+              <h3>{card.shortTitle || "Untitled scene"}</h3>
+              {card.heading && card.heading !== card.shortTitle && <p className="ep-heading">{card.heading}</p>}
+              <p className="ep-text">{card.description ? renderText(card.description) : <em>No description yet.</em>}</p>
+              {owner && <span className="ep-owner"><i style={{ background: owner.color }}/>{owner.name}</span>}
+            </>}
+          </article>;
+        }) : <p className="ep-empty">No cards in {container.name} yet. Drag cards into it on the wall.</p>}
+      </div>
+    </div>
+  </div>;
+}

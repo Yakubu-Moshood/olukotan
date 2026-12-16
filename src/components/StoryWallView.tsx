@@ -13,6 +13,7 @@ import { Field, Modal } from "./dialogs/Modal";
 import { docxPlainText } from "../lib/docx-import";
 import { styledChars } from "../lib/pagination";
 import { RichTextArea } from "./RichTextArea";
+import { EpisodeView } from "./EpisodeView";
 
 type Dialog =
   | { kind: "character"; character?: StoryWallCharacter; reason?: string }
@@ -48,6 +49,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
   const [sizes, setSizes] = useState<Record<string, CardSize>>(() => { try { return JSON.parse(localStorage.getItem("olukotan-storywall-sizes") ?? "{}") as Record<string, CardSize>; } catch { return {}; } });
   const setSize = (key: string, size: CardSize) => setSizes((current) => { const next = { ...current, [key]: size }; if (size === "full") delete next[key]; try { localStorage.setItem("olukotan-storywall-sizes", JSON.stringify(next)); } catch { /* this session only */ } return next; });
   const [columnMenu, setColumnMenu] = useState<string | null>(null);
+  const [episodeView, setEpisodeView] = useState<string | null>(null);
   useEffect(() => {
     if (!columnMenu) return;
     const close = (event: Event) => { if (!(event.target as HTMLElement).closest?.(".sw-column-menu")) setColumnMenu(null); };
@@ -267,6 +269,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
               <span className="sw-column-menu">
                 <button className="icon-button" aria-label={`${column.name} options`} aria-haspopup="menu" aria-expanded={columnMenu === sizeKey} title="Scene numbers and card size" onClick={() => setColumnMenu(columnMenu === sizeKey ? null : sizeKey)}><MoreHorizontal size={15}/></button>
                 {columnMenu === sizeKey && <div className="sw-menu" role="menu" aria-label={`${column.name} options`}>
+                  {isEpisode && <><button role="menuitem" onClick={() => { setEpisodeView(column.id!); setColumnMenu(null); }}>View {column.name} on its own<small>Big cards in rows, full text</small></button><hr/></>}
                   {isEpisode && editable && <>
                     <button role="menuitem" disabled={!column.cards.some((item) => !isNote(item))} onClick={() => { commit(numberScenes(wall, column.id!)); setColumnMenu(null); onNotice(numbered ? `${column.name} renumbered in its current order.` : `${column.name} numbered ${sceneLabel(wall, column.id!, 1)} onwards. Story references are hidden; switch on "Story numbers" to see them.`); }}>{numbered ? "Renumber scenes" : "Number scenes"}<small>{sceneLabel(wall, column.id!, 1)}, {sceneLabel(wall, column.id!, 2).split(" ")[1]} … in this order</small></button>
                     <button role="menuitem" disabled={!numbered} onClick={() => { commit(clearScenes(wall, column.id!)); setColumnMenu(null); }}>Clear scene numbers<small>The story references show again</small></button>
@@ -311,6 +314,9 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
       <p>It will replace this project's current wall ({wall.cards.length} cards). Undo brings the current wall back while the project is open.</p></Modal>}
     {dialog?.kind === "arrangement" && <ContainerDialog name={dialog.name} isNew={dialog.mode !== "rename"} title={dialog.mode === "rename" ? "Rename arrangement" : dialog.mode === "duplicate" ? "Duplicate arrangement" : "New empty arrangement"} onClose={() => setDialog(null)}
       onSave={(name) => { commit(dialog.mode === "rename" ? renameArrangement(wall, arrangement.id, name) : addArrangement(wall, name, dialog.mode === "duplicate")); setDialog(null); }}/>}
+    {episodeView && wall.containers.some((item) => item.id === episodeView) && <EpisodeView wall={wall} containerId={episodeView} editable={editable} showRefs={showRefs}
+      onCommit={commit} onClose={() => setEpisodeView(null)} onSwitch={setEpisodeView} renderText={(text) => <FormattedText text={text}/>}
+      onOpenCard={(id) => { setEpisodeView(null); setSelected(id); }}/>}
     {dialog?.kind === "compare" && <CompareDialog wall={wall} onClose={() => setDialog(null)}/>}
     {dialog?.kind === "breakdown" && <BreakdownDialog title={title} wall={wall} onClose={() => setDialog(null)} onSave={(text) => void onSaveText(`${title} - Story Breakdown.md`, text, "md")}/>}
   </section>;
