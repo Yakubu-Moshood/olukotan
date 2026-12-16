@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, BookOpenText, Columns2, Copy, Download, FileUp, Plus, Printer, Redo2, Search, Sparkles, StickyNote, Trash2, Undo2, Users, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { ArrowDown, ArrowUp, BookOpenText, Columns2, PanelLeftClose, PanelLeftOpen, Copy, Download, FileUp, Plus, Printer, Redo2, Search, Sparkles, StickyNote, Trash2, Undo2, Users, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { printNode } from "../lib/print-node";
 import type { SceneRow } from "../lib/scene-index";
 import {
@@ -12,6 +12,8 @@ import { Field, Modal } from "./dialogs/Modal";
 import { docxPlainText } from "../lib/docx-import";
 import { addStoryPieces, piecesByParagraph, piecesWithAi, type StoryPiece } from "../lib/character-story";
 import type { AiSettings } from "../lib/ai-breakdown";
+import { styledChars } from "../lib/pagination";
+import { onFormatKey } from "../lib/story-wall-format";
 
 type Dialog =
   | { kind: "character"; character?: StoryWallCharacter; reason?: string }
@@ -44,6 +46,9 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
   const [view, setView] = useState<"wall" | "character">("wall");
   const [characterId, setCharacterId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  // Hiding the sidebar is a per-device view choice, remembered between sessions; it never touches the project.
+  const [sidebar, setSidebar] = useState(() => { try { return localStorage.getItem("olukotan-storywall-sidebar") !== "hidden"; } catch { return true; } });
+  const toggleSidebar = () => setSidebar((shown) => { try { localStorage.setItem("olukotan-storywall-sidebar", shown ? "hidden" : "shown"); } catch { /* storage unavailable: still toggles for this session */ } return !shown; });
   const [search, setSearch] = useState(""); const [movement, setMovement] = useState("all"); const [status, setStatus] = useState("all"); const [unassignedOnly, setUnassignedOnly] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -133,7 +138,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
       onClick={() => setSelected(item.id)} onKeyDown={(event) => { if (event.key === "Enter") setSelected(item.id); }}
       onDragStart={(event) => { event.dataTransfer.setData("text/olukotan-card", item.id); event.dataTransfer.effectAllowed = "move"; setDragging(item.id); }}
       onDragEnd={() => { setDragging(null); setOver(null); }} onDragOver={allow(`c:${item.id}`)} onDrop={(event) => drop(event, columnId, item.id)}>
-      <p>{item.description || <em>Empty note</em>}</p>
+      <p>{item.description ? <FormattedText text={item.description}/> : <em>Empty note</em>}</p>
       {item.source?.mode === "beat" && <span className="sw-note-tag">From Beat Board</span>}
       {item.source?.mode === "character-story" && <span className="sw-note-tag">{nameOf(item.source.characterId ?? "")?.name ?? "Character"}'s story{item.source.ai ? " · AI beat" : ""}</span>}
     </article>;
@@ -148,14 +153,14 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
       <div className="sw-card-head"><span className="sw-ref">{item.ref}</span>{item.status !== "Draft" && <span className={`sw-status s-${item.status.replace(/\s/gu, "-").toLowerCase()}`}>{item.status}</span>}</div>
       <h4>{item.shortTitle || "Untitled scene"}</h4>
       {item.heading && item.heading !== item.shortTitle && <p className="sw-heading">{item.heading}</p>}
-      <p className="sw-desc">{item.description || "No description yet."}</p>
+      <p className="sw-desc">{item.description ? <FormattedText text={item.description}/> : "No description yet."}</p>
       <div className="sw-meta">{people.map((person) => <span key={person.id} className="sw-pill"><i style={{ background: person.color }}/>{person.name}</span>)}{item.sharedFrom?.length ? <span className="sw-pill">Shared scene</span> : null}{item.source?.mode === "B" ? <span className="sw-pill" title={`Imported from ${item.source.filename}`}>Imported</span> : null}{item.source?.sceneId ? <span className="sw-pill">In script</span> : null}</div>
     </article>;
   };
 
   return <section className="story-wall" aria-label="Story Wall">
     <header className="sw-top">
-      <div className="sw-brand"><span aria-hidden="true">✦</span><div><h2>Story Wall</h2><p>{wall.logline || `${wall.format} · ${wall.cards.length} ${wall.cards.length === 1 ? "card" : "cards"}`}</p></div></div>
+      <div className="sw-brand"><button className="icon-button sw-sidebar-toggle" aria-label={sidebar ? "Hide sidebar" : "Show sidebar"} title={sidebar ? "Hide sidebar (wider board)" : "Show sidebar"} aria-pressed={!sidebar} onClick={toggleSidebar}>{sidebar ? <PanelLeftClose size={18}/> : <PanelLeftOpen size={18}/>}</button><span aria-hidden="true">✦</span><div><h2>Story Wall</h2><p>{wall.logline || `${wall.format} · ${wall.cards.length} ${wall.cards.length === 1 ? "card" : "cards"}`}</p></div></div>
       <div className="sw-actions">
         <label className="sw-search"><Search size={14}/><input aria-label="Search cards" placeholder="Search scenes, references, notes…" value={search} onChange={(event) => setSearch(event.target.value)}/></label>
         <div className={`sw-segmented sw-slide ${view === "character" ? "right" : ""}`} role="tablist" aria-label="Wall view">
@@ -171,8 +176,8 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     </header>
     {demo && <div className="sw-demo" role="status"><Sparkles size={15}/> <span><b>Demo wall.</b> Fictional and not saved to this project. Explore, then leave the demo to start your own.</span><button className="secondary" onClick={() => setDemo(null)}>Leave demo</button></div>}
     {readOnly && !demo && <div className="sw-demo" role="status">This project is read-only, so the wall can be viewed but not changed.</div>}
-    <div className="sw-body">
-      <aside className="sw-left" aria-label="Characters and filters">
+    <div className={`sw-body ${sidebar ? "" : "no-left"}`}>
+      {sidebar && <aside className="sw-left" aria-label="Characters and filters">
         {editable && <button className="sw-primary" onClick={() => { const made = addCard(wall, { ownerId: (view === "character" ? character?.id : wall.characters[0]?.id) ?? "" }); commit(made.wall); setSelected(made.card.id); }}><Plus size={15}/> New scene card</button>}
         {editable && <button className="sw-note-button" onClick={() => newNote()}><StickyNote size={15}/> New sticky note</button>}
         {editable && pendingBeats > 0 && <button className="sw-note-button" onClick={bringBeats}>Bring in {pendingBeats} Beat Board {pendingBeats === 1 ? "beat" : "beats"}</button>}
@@ -199,7 +204,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
           {editable && !demo && <button className="secondary" onClick={() => restoreInput.current?.click()}>Restore backup…</button>}
         </div>
         <p className="sw-foot">{wall.cards.length} cards · {wall.format}{wall.runtimeTarget ? ` · ${wall.runtimeTarget}` : ""}</p>
-      </aside>
+      </aside>}
       <section className="sw-board-area">
         <div className="sw-toolbar"><div><span className="sw-eyebrow">{view === "character" ? "CHARACTER STORY" : "ARRANGEMENT"}</span>
           {view === "character" && character ? <div className="sw-character-head"><h3>{character.name} · story chronology</h3>
@@ -314,7 +319,7 @@ function CardDetails({ wall, card, rows, editable, onClose, onCommit, onJump, on
     <form className="sw-form" onSubmit={(event) => event.preventDefault()}>
       <label>Reference<input value={card.ref} readOnly/></label>
       <label>Title<input value={draft.shortTitle} disabled={!editable} onChange={(event) => setDraft({ ...draft, shortTitle: event.target.value })} onBlur={() => commitText("shortTitle")}/></label>
-      <label>Full description<textarea rows={6} value={draft.description} disabled={!editable} onChange={(event) => setDraft({ ...draft, description: event.target.value })} onBlur={() => commitText("description")}/></label>
+      <label>Full description<textarea data-sw-rich="" onKeyDown={onFormatKey} rows={6} value={draft.description} disabled={!editable} onChange={(event) => setDraft({ ...draft, description: event.target.value })} onBlur={() => commitText("description")}/><small className="sw-format-hint">Ctrl+B bold · Ctrl+I italic · Ctrl+U underline (or the toolbar). The marks show here; the card shows the formatting.</small></label>
       <div className="sw-two">
         <label>Character<select value={card.ownerId} disabled={!editable} onChange={(event) => onCommit(updateCard(wall, card.id, { ownerId: event.target.value }))}><option value="">No character</option>{wall.characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>Movement<select value={card.movement} disabled={!editable} onChange={(event) => onCommit(updateCard(wall, card.id, { movement: event.target.value }))}>{[...new Set([card.movement, ...(owner?.movements ?? [])])].map((item) => <option key={item}>{item}</option>)}</select></label>
@@ -332,7 +337,7 @@ function CardDetails({ wall, card, rows, editable, onClose, onCommit, onJump, on
         <input type="checkbox" disabled={!editable} checked={card.participants.includes(item.id)} onChange={(event) => onCommit(updateCard(wall, card.id, { participants: event.target.checked ? [...card.participants, item.id] : card.participants.filter((p) => p !== item.id) }))}/> {item.name}</label>)}
         {wall.characters.length < 2 && <small>Add more characters to share scenes between them.</small>}</fieldset>
       <label>Location / heading<input value={draft.heading} placeholder="INT. LOCATION — TIME" disabled={!editable} onChange={(event) => setDraft({ ...draft, heading: event.target.value })} onBlur={() => commitText("heading")}/></label>
-      <label>Notes<textarea rows={3} value={draft.notes} placeholder="Editorial note (left out of the breakdown)" disabled={!editable} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} onBlur={() => commitText("notes")}/></label>
+      <label>Notes<textarea data-sw-rich="" onKeyDown={onFormatKey} rows={3} value={draft.notes} placeholder="Editorial note (left out of the breakdown)" disabled={!editable} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} onBlur={() => commitText("notes")}/></label>
       {card.source?.mode === "character-story" && <div className="sw-provenance"><p>From {wall.characters.find((item) => item.id === card.source!.characterId)?.name ?? "a character"}'s story{card.source.filename ? ` (${card.source.filename})` : ""}{card.source.ai ? ", broken into beats by AI — check the wording against your original" : ", in your own words"}.</p></div>}
       {(card.source?.mode === "B" || scene || sources.length > 0) && <div className="sw-provenance">
         {card.source?.mode === "B" && <p>Imported exactly from <b>{card.source.filename}</b>{card.source.importedAt ? ` on ${new Date(card.source.importedAt).toLocaleDateString("en-GB")}` : ""}.</p>}
@@ -355,7 +360,7 @@ function NoteDetails({ wall, card, editable, onClose, onCommit, onDelete }: { wa
   return <aside className="sw-detail" aria-label="Sticky note">
     <div className="sw-detail-head"><div><span className="sw-eyebrow">STICKY NOTE</span><h3>{placement ? `In ${wall.containers.find((item) => item.id === placement.containerId)?.name}` : "Unassigned"}</h3></div><button className="icon-button" aria-label="Close sticky note" onClick={onClose}><X size={17}/></button></div>
     <form className="sw-form" onSubmit={(event) => event.preventDefault()}>
-      <label>Note<textarea autoFocus={!card.description} rows={7} value={text} disabled={!editable} placeholder="Anything: a reminder, a cliffhanger, a beat, an ad break…" onChange={(event) => setText(event.target.value)} onBlur={() => { if (text !== card.description) onCommit(updateCard(wall, card.id, { description: text })); }}/></label>
+      <label>Note<textarea data-sw-rich="" onKeyDown={onFormatKey} autoFocus={!card.description} rows={7} value={text} disabled={!editable} placeholder="Anything: a reminder, a cliffhanger, a beat, an ad break…" onChange={(event) => setText(event.target.value)} onBlur={() => { if (text !== card.description) onCommit(updateCard(wall, card.id, { description: text })); }}/></label>
       <div className="sw-colours" role="radiogroup" aria-label="Note colour">{NOTE_COLOURS.map((colour) => <button key={colour} type="button" role="radio" aria-checked={card.colour === colour} aria-label={`Colour ${colour}`} disabled={!editable} style={{ background: colour }} className={card.colour === colour ? "active" : ""} onClick={() => onCommit(updateCard(wall, card.id, { colour }))}/>)}</div>
       <label>{kindName}<select value={placement?.containerId ?? ""} disabled={!editable} onChange={(event) => onCommit(placeCard(wall, card.id, event.target.value || null))}><option value="">Unassigned</option>{wall.containers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       {placement && editable && <div className="sw-order"><span>Position: {at + 1} of {siblings.length}</span>
@@ -515,4 +520,19 @@ function BreakdownDialog({ title, wall, onClose, onSave }: { title: string; wall
     <div className="sw-breakdown">{order.length ? order.map(({ card, container }, i) => <div key={card.id}>{(i === 0 || order[i - 1].container.id !== container.id) && <h4>{container.name}</h4>}
       {isNote(card) ? <p className="sw-breakdown-note">Note: {card.description}</p> : <p><b>{++n}. {card.shortTitle || card.ref}</b>{refs && ` (${card.ref})`}{card.heading && card.heading !== card.shortTitle && <> — {card.heading}</>}<br/>{card.description}</p>}</div>) : <p>No cards are placed in an episode or act yet.</p>}</div>
   </Modal>;
+}
+
+/** Card text with its **bold**, *italic* and _underline_ markers shown as formatting (line breaks kept). */
+function FormattedText({ text }: { text: string }) {
+  const chars = styledChars(text); const parts: React.ReactNode[] = [];
+  for (let i = 0; i < chars.length;) {
+    const c = chars[i]; let j = i + 1;
+    while (j < chars.length && chars[j].bold === c.bold && chars[j].italic === c.italic && chars[j].underline === c.underline) j += 1;
+    let node: React.ReactNode = chars.slice(i, j).map((item) => item.ch).join("");
+    if (c.underline) node = <u>{node}</u>;
+    if (c.italic) node = <i>{node}</i>;
+    if (c.bold) node = <b>{node}</b>;
+    parts.push(<Fragment key={i}>{node}</Fragment>); i = j;
+  }
+  return <>{parts}</>;
 }

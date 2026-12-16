@@ -591,3 +591,9 @@
 .sw-story-text{width:100%;box-sizing:border-box;font:inherit;font-size:14px;line-height:1.5;padding:10px;border:1px solid #ded5c7;border-radius:6px;resize:vertical}
 .sw-story-pieces{padding-left:8px;list-style:none}.sw-story-pieces .sw-check{align-items:flex-start;color:#272727;font-size:13.5px}.sw-story-pieces .sw-check input{margin-top:3px}.sw-story-pieces small{color:#8a7a52}
 .sw-preview-section{display:block;margin:10px 0 4px;font-size:11px;font-weight:700;letter-spacing:.06em;color:#9a5a2a}
+/* The board fits the window and scrolls, rather than growing to its full height and being cut off. */
+@media (min-width: 761px){.sw-body{grid-template-rows:minmax(0,1fr)}.sw-board-area{min-height:0}.sw-board{min-height:0}}
+/* Story Wall sidebar can be hidden for a wider board. */
+.sw-sidebar-toggle{flex:0 0 auto;color:#6b6257;margin-right:4px}.sw-format-hint{display:block;margin-top:3px;font-size:11px;color:#8a8177;font-weight:400}
+.sw-body.no-left{grid-template-columns:minmax(0,1fr) auto}
+@media (max-width: 1100px){.sw-body.no-left{grid-template-columns:minmax(0,1fr)}}
