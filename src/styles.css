@@ -607,3 +607,4 @@
 .settings-update{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:4px 0}
 .settings-update button{display:inline-flex;align-items:center;gap:6px}
 .settings-update.available{padding:9px 10px;border-radius:8px;background:#fff6df;border:1px solid #ecd28f}
+.sw-card.drop-after,.sw-note.drop-after{box-shadow:0 3px 0 #302f2e}
