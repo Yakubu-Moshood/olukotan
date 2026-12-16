@@ -608,3 +608,32 @@
 .settings-update button{display:inline-flex;align-items:center;gap:6px}
 .settings-update.available{padding:9px 10px;border-radius:8px;background:#fff6df;border:1px solid #ecd28f}
 .sw-card.drop-after,.sw-note.drop-after{box-shadow:0 3px 0 #302f2e}
+/* Scene numbers (EP-01 Sc.01): shown in place of the story reference; the reference can be shown beside it. */
+.sw-card-head{justify-content:flex-start}.sw-card-head .sw-status{margin-left:auto}
+.sw-scene{font-weight:800;font-size:12px;letter-spacing:.4px;color:#5b2d06;background:#fff6dc;border:1px solid #e2b85a;border-radius:5px;padding:1px 6px}
+.sw-scene.small{font-size:10.5px;font-weight:700;padding:0 5px}
+.sw-ref.faded{opacity:.55;font-weight:600;font-size:10.5px}
+.sw-switch{display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:12px;color:#6b6257;cursor:pointer;user-select:none}
+.sw-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.sw-switch span{position:relative;width:28px;height:16px;border-radius:9px;background:#d9cfc0;transition:background .15s}
+.sw-switch span::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform .15s}
+.sw-switch input:checked+span{background:#ce921c}.sw-switch input:checked+span::after{transform:translateX(12px)}
+.sw-switch input:focus-visible+span{outline:2px solid #ce921c;outline-offset:2px}
+/* Column menu */
+.sw-column-menu{position:relative;display:inline-flex}
+.sw-column-menu>.icon-button{width:24px;height:24px;padding:0;color:#7a7065}
+.sw-menu{position:absolute;right:0;top:27px;z-index:30;width:214px;background:#fffdf8;border:1px solid #e2d6c3;border-radius:9px;box-shadow:0 10px 26px rgba(60,40,10,.18);padding:5px;display:flex;flex-direction:column}
+.sw-menu button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:6px 8px;font:inherit;font-size:12.5px;color:#2b2722;cursor:pointer}
+.sw-menu button:hover:not(:disabled),.sw-menu button:focus-visible{background:#f6ecd8}.sw-menu button:disabled{opacity:.45;cursor:default}
+.sw-menu button[role=menuitemradio]{flex-direction:row}
+.sw-menu small{font-size:11px;color:#8a7f72}.sw-menu hr{border:0;border-top:1px solid #eee3d2;margin:4px 2px}
+.sw-menu-label{font-size:10.5px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#8a7f72;padding:4px 8px 2px}
+/* Card size per column */
+.size-compact .sw-card{padding:6px 9px 6px;margin-bottom:6px}.size-compact .sw-card h4{margin:3px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.size-compact .sw-desc{-webkit-line-clamp:1}.size-compact .sw-meta,.size-compact .sw-heading{display:none}
+.size-compact .sw-note{padding:6px 9px}.size-compact .sw-note p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:0}
+.size-titles .sw-card{padding:5px 8px;margin-bottom:4px}.size-titles .sw-card h4{margin:2px 0 0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.size-titles .sw-desc,.size-titles .sw-meta,.size-titles .sw-heading{display:none}
+.size-titles .sw-note{padding:4px 8px;margin-bottom:4px}.size-titles .sw-note p{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;margin:0}.size-titles .sw-note-tag{display:none}
+.sw-scene-field{display:flex;align-items:flex-end;gap:6px}.sw-scene-field label{flex:1}.sw-scene-field .sw-mini{margin-bottom:6px;white-space:nowrap}
+.sw-column{min-width:0}.sw-column .sw-card,.sw-column .sw-note{min-width:0}
