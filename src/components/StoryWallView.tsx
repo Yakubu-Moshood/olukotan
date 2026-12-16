@@ -4,15 +4,16 @@ import { printNode } from "../lib/print-node";
 import type { SceneRow } from "../lib/scene-index";
 import {
   addArrangement, addCard, addCharacter, addContainer, addNote, activeArrangement, breakdownMarkdown, cardsFromScript, cardsIn, chronologyFor, cleanPrefix, combineCards, compareArrangements, createWall, deleteArrangement, deleteCard, demoWall, FORMATS, isNote, NOTE_COLOURS, notesFromBeats, renameArrangement, switchArrangement,
-  fromPrototype, importEntries, moveInChronology, parseEntries, placeCard, placementOf, presentationOrder, pushHistory, redoWall, removeContainer, renameContainer, STATUSES,
+  bestSplit, fromPrototype, importEntries, moveInChronology, placeCard, splitEntries, SPLIT_LABELS, type SplitMode, placementOf, presentationOrder, pushHistory, redoWall, removeContainer, renameContainer, STATUSES,
   undoWall, updateCard, updateCharacter, validateWall, type ImportEntry, type WallHistory,
 } from "../lib/story-wall";
 import type { Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
 import { Field, Modal } from "./dialogs/Modal";
+import { docxPlainText } from "../lib/docx-import";
 
 type Dialog =
-  | { kind: "character"; character?: StoryWallCharacter }
-  | { kind: "import"; entries: ImportEntry[]; filename: string }
+  | { kind: "character"; character?: StoryWallCharacter; reason?: string }
+  | { kind: "import"; text: string; filename: string }
   | { kind: "combine"; card: StoryWallCard }
   | { kind: "breakdown" }
   | { kind: "delete"; card: StoryWallCard }
@@ -86,12 +87,16 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
   };
   const allow = (key: string) => (event: DragEvent) => { if (!editable) return; event.preventDefault(); if (over !== key) setOver(key); };
 
-  const openImport = (file?: File) => {
+  const openImport = async (file?: File) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => { const entries = parseEntries(String(reader.result ?? "")); if (!entries.length) onNotice("That file has no text to import."); else setDialog({ kind: "import", entries, filename: file.name }); };
-    reader.readAsText(file);
     if (importInput.current) importInput.current.value = "";
+    try {
+      const text = /\.docx$/iu.test(file.name) ? await docxPlainText(new Uint8Array(await file.arrayBuffer()))
+        : /\.(doc|pages|odt|rtf)$/iu.test(file.name) ? (() => { throw new Error("Save it as a Word .docx (or plain text) first, then import that."); })()
+        : await file.text();
+      if (!text.trim()) onNotice("That file has no text to import.");
+      else setDialog({ kind: "import", text, filename: file.name });
+    } catch (error) { onNotice(`Couldn't read ${file.name}: ${error instanceof Error ? error.message : String(error)}`); }
   };
   const openRestore = (file?: File) => {
     if (!file) return;
@@ -147,9 +152,11 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
       <div className="sw-brand"><span aria-hidden="true">✦</span><div><h2>Story Wall</h2><p>{wall.logline || `${wall.format} · ${wall.cards.length} ${wall.cards.length === 1 ? "card" : "cards"}`}</p></div></div>
       <div className="sw-actions">
         <label className="sw-search"><Search size={14}/><input aria-label="Search cards" placeholder="Search scenes, references, notes…" value={search} onChange={(event) => setSearch(event.target.value)}/></label>
-        <div className="sw-segmented" role="tablist">
+        <div className={`sw-segmented sw-slide ${view === "character" ? "right" : ""}`} role="tablist" aria-label="Wall view">
+          <span className="sw-thumb" aria-hidden="true"/>
           <button role="tab" aria-selected={view === "wall"} className={view === "wall" ? "active" : ""} onClick={() => setView("wall")}>Project wall</button>
-          <button role="tab" aria-selected={view === "character"} className={view === "character" ? "active" : ""} disabled={!wall.characters.length} onClick={() => setView("character")}>Character story</button>
+          <button role="tab" aria-selected={view === "character"} className={view === "character" ? "active" : ""}
+            onClick={() => { if (wall.characters.length) setView("character"); else if (editable) setDialog({ kind: "character", reason: "Character story shows one character's own timeline. Add your first character to see it." }); else onNotice("This wall has no characters yet."); }}>Character story</button>
         </div>
         <button className="icon-button" aria-label="Undo wall change" title="Undo wall change" disabled={!history.past.length} onClick={undo}><Undo2 size={17}/></button>
         <button className="icon-button" aria-label="Redo wall change" title="Redo wall change" disabled={!history.future.length} onClick={redo}><Redo2 size={17}/></button>
@@ -176,7 +183,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
           {view === "wall" && <label className="sw-check"><input type="checkbox" checked={unassignedOnly} onChange={(event) => setUnassignedOnly(event.target.checked)}/> Unassigned only</label>}
         </div>
         {editable && <div className="sw-section sw-import"><div className="sw-label">Bring in scenes</div>
-          <p>Exact import keeps every entry's text as written. Nothing is added until you confirm.</p>
+          <p>Word (.docx), text or Markdown. Each scene becomes a card with its text exactly as written; you check the split before anything is added.</p>
           <button className="secondary" onClick={() => importInput.current?.click()}><FileUp size={14}/> Import exact breakdown…</button>
           {!demo && <button className="secondary" disabled={!rows.length} onClick={fromScript}>Cards from script scenes</button>}
         </div>}
@@ -221,17 +228,17 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, title, onCh
       {card && !isNote(card) && <CardDetails key={card.id} wall={wall} card={card} rows={rows} editable={editable} onClose={() => setSelected(null)} onCommit={commit} onJump={onJump}
         onCombine={() => setDialog({ kind: "combine", card })} onDelete={() => setDialog({ kind: "delete", card })} onNote={(place) => newNote(place)}/>}
     </div>
-    <input ref={importInput} type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden onChange={(event) => openImport(event.target.files?.[0])}/>
+    <input ref={importInput} type="file" accept=".docx,.txt,.md,.markdown,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={(event) => void openImport(event.target.files?.[0])}/>
     <input ref={restoreInput} type="file" accept=".json,application/json" hidden onChange={(event) => openRestore(event.target.files?.[0])}/>
 
     {dialog?.kind === "character" && <CharacterDialog wall={wall} character={dialog.character} suggestions={scriptCharacters} onClose={() => setDialog(null)}
-      onSave={(values) => {
+      reason={dialog.reason} onSave={(values) => {
         if (dialog.character) commit(updateCharacter(wall, dialog.character.id, values));
-        else { const made = addCharacter(wall, values); commit(updateCharacter(made.wall, made.character.id, { movements: values.movements, color: values.color ?? made.character.color })); setCharacterId(made.character.id); }
+        else { const made = addCharacter(wall, values); commit(updateCharacter(made.wall, made.character.id, { movements: values.movements, color: values.color ?? made.character.color })); setCharacterId(made.character.id); if (dialog.reason) setView("character"); }
         setDialog(null);
       }}/>}
-    {dialog?.kind === "import" && <ImportDialog wall={wall} entries={dialog.entries} filename={dialog.filename} onClose={() => setDialog(null)}
-      onConfirm={(ownerId) => { commit(importEntries(wall, dialog.entries, ownerId, dialog.filename)); setDialog(null); onNotice(`${dialog.entries.length} ${dialog.entries.length === 1 ? "card" : "cards"} imported into Unassigned. Undo takes the whole import back.`); }}/>}
+    {dialog?.kind === "import" && <ImportDialog wall={wall} text={dialog.text} filename={dialog.filename} onClose={() => setDialog(null)}
+      onConfirm={(ownerId, entries) => { commit(importEntries(wall, entries, ownerId, dialog.filename)); setDialog(null); onNotice(`${entries.length} ${entries.length === 1 ? "card" : "cards"} imported into Unassigned. Undo takes the whole import back.`); }}/>}
     {dialog?.kind === "combine" && <CombineDialog wall={wall} card={dialog.card} onClose={() => setDialog(null)} onConfirm={(otherId, text) => { commit(combineCards(wall, dialog.card.id, otherId, text)); setDialog(null); }}/>}
     {dialog?.kind === "delete" && <Modal title={isNote(dialog.card) ? "Delete sticky note?" : `Delete ${dialog.card.ref}?`} onClose={() => setDialog(null)} width={420}
       footer={<><button className="secondary" onClick={() => setDialog(null)}>Cancel</button><button className="primary danger" onClick={() => { commit(deleteCard(wall, dialog.card.id)); setSelected(null); setDialog(null); }}>Delete card</button></>}>
@@ -361,8 +368,8 @@ function CompareDialog({ wall, onClose }: { wall: StoryWall; onClose(): void }) 
   </Modal>;
 }
 
-function CharacterDialog({ wall, character, suggestions, onClose, onSave }: {
-  wall: StoryWall; character?: StoryWallCharacter; suggestions: string[]; onClose(): void; onSave(values: { name: string; prefix?: string; hierarchy: string; movements: string[]; color?: string }): void;
+function CharacterDialog({ wall, character, suggestions, reason, onClose, onSave }: {
+  wall: StoryWall; character?: StoryWallCharacter; suggestions: string[]; reason?: string; onClose(): void; onSave(values: { name: string; prefix?: string; hierarchy: string; movements: string[]; color?: string }): void;
 }) {
   const [name, setName] = useState(character?.name ?? ""); const [prefix, setPrefix] = useState(character?.prefix ?? "");
   const [hierarchy, setHierarchy] = useState(character?.hierarchy ?? (wall.characters.length ? "Supporting" : "Protagonist"));
@@ -373,6 +380,7 @@ function CharacterDialog({ wall, character, suggestions, onClose, onSave }: {
   const save = () => { if (name.trim() && list.length) onSave({ name: name.trim(), prefix: character ? undefined : prefix, hierarchy, movements: list, color: color || undefined }); };
   return <Modal title={character ? `Edit ${character.name}` : "Add character"} eyebrow="Story Wall" onClose={onClose} width={480}
     footer={<><button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!name.trim() || !list.length} onClick={save}>{character ? "Save" : "Add character"}</button></>}>
+    {reason && <p className="sw-reason">{reason}</p>}
     <form onSubmit={(event) => { event.preventDefault(); save(); }}>
       <Field label="Name"><input autoFocus list="sw-script-characters" value={name} onChange={(event) => setName(event.target.value)}/></Field>
       <datalist id="sw-script-characters">{unused.map((item) => <option key={item} value={item}/>)}</datalist>
@@ -386,12 +394,17 @@ function CharacterDialog({ wall, character, suggestions, onClose, onSave }: {
   </Modal>;
 }
 
-function ImportDialog({ wall, entries, filename, onClose, onConfirm }: { wall: StoryWall; entries: ImportEntry[]; filename: string; onClose(): void; onConfirm(ownerId: string): void }) {
+function ImportDialog({ wall, text, filename, onClose, onConfirm }: { wall: StoryWall; text: string; filename: string; onClose(): void; onConfirm(ownerId: string, entries: ImportEntry[]): void }) {
   const [ownerId, setOwnerId] = useState(wall.characters[0]?.id ?? "");
+  const [mode, setMode] = useState<SplitMode>(() => bestSplit(text));
+  const entries = useMemo(() => splitEntries(text, mode), [text, mode]);
   return <Modal title="Review exact breakdown import" eyebrow="Mode B" onClose={onClose} width={640}
-    footer={<><button className="secondary" onClick={onClose}>Cancel</button><button className="primary" onClick={() => onConfirm(ownerId)}>Commit {entries.length} as cards</button></>}>
-    <p>Found <b>{entries.length}</b> {entries.length === 1 ? "entry" : "entries"} in <b>{filename}</b>. The text is kept exactly as written; references in the file (like MARA-03) are kept. Nothing is added until you commit, and one Undo takes the whole import back.</p>
-    <Field label="Cards belong to"><select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}><option value="">No character (SC-01, SC-02…)</option>{wall.characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+    footer={<><button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!entries.length} onClick={() => onConfirm(ownerId, entries)}>Commit {entries.length} as {entries.length === 1 ? "card" : "cards"}</button></>}>
+    <p>Found <b>{entries.length}</b> {entries.length === 1 ? "entry" : "entries"} in <b>{filename}</b>. The text is kept exactly as written; references in the file (like MARA-03) are kept, and an entry starting with a scene heading (INT./EXT.) gets it as the card's heading. Nothing is added until you commit, and one Undo takes the whole import back.</p>
+    <div className="sw-two">
+      <Field label="Split into cards by"><select value={mode} onChange={(event) => setMode(event.target.value as SplitMode)}>{(Object.keys(SPLIT_LABELS) as SplitMode[]).map((key) => <option key={key} value={key}>{SPLIT_LABELS[key]}</option>)}</select></Field>
+      <Field label="Cards belong to"><select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}><option value="">No character (SC-01, SC-02…)</option>{wall.characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+    </div>
     <ol className="sw-preview">{entries.map((entry, i) => <li key={i}><b>{entry.ref || "New reference"}</b><pre>{entry.text}</pre></li>)}</ol>
   </Modal>;
 }

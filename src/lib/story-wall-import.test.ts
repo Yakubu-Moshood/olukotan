@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { docxPlainText } from "./docx-import";
+import { addCharacter, bestSplit, createWall, headingOf, importEntries, splitEntries } from "./story-wall";
+
+const fixture = async (name: string) => new Uint8Array(readFileSync(`${process.cwd()}/src/lib/__fixtures__/${name}`));
+
+describe("Story Wall import from Word and plain text", () => {
+  it("reads Word's automatic numbering so each numbered scene is a card (sub-points stay with their scene)", async () => {
+    const text = await docxPlainText(await fixture("story-breakdown-numbered.docx"));
+    expect(bestSplit(text)).toBe("numbered");
+    const entries = splitEntries(text, "numbered");
+    expect(entries.map((entry) => entry.text)).toEqual([
+      "EXT. TOBEX INDUSTRIES - LATE AFTERNOON — The ambulance waits. Paramedics wheel out a body bag.",
+      "INT. MORGUE - EVENING — Segilola identifies Tobe's body. Her mascara runs.\n   She refuses the chair the attendant offers.",
+      "Abayomi lies to the inspector: he was home all night.\nNotes for the room: keep the morgue short.",
+    ]);
+    let wall = createWall({ format: "Series", count: 1 });
+    wall = addCharacter(wall, { name: "Segilola" }).wall;
+    wall = importEntries(wall, entries, wall.characters[0].id, "story-breakdown-numbered.docx", "2026-12-16T04:00:00Z");
+    expect(wall.cards.map((card) => [card.ref, card.heading ?? "", card.source?.filename])).toEqual([
+      ["SEGILOLA-01", "EXT. TOBEX INDUSTRIES - LATE AFTERNOON — The ambulance waits. Paramedics wheel out a body bag.", "story-breakdown-numbered.docx"],
+      ["SEGILOLA-02", "INT. MORGUE - EVENING — Segilola identifies Tobe's body. Her mascara runs.", "story-breakdown-numbered.docx"],
+      ["SEGILOLA-03", "", "story-breakdown-numbered.docx"],
+    ]);
+  });
+
+  it("splits a Word file without numbering into blocks at blank lines, keeping Yoruba text exactly", async () => {
+    const text = await docxPlainText(await fixture("story-breakdown-blocks.docx"));
+    expect(bestSplit(text)).toBe("blank-lines");
+    expect(splitEntries(text, "blank-lines").map((entry) => entry.text)).toEqual([
+      "INT. TOBE'S OFFICE - MORNING\nYellow tape across the door.", "Ẹ jọ̀wọ́ — Abayomi begs Dozie to stay quiet.", "EXT. KIDS SCHOOL - DAY\nPickup hour.",
+    ]);
+    expect(splitEntries(text, "paragraphs")).toHaveLength(5);
+  });
+
+  it("splits plain text by numbers, blank lines or paragraphs, and keeps references at the start of a block", () => {
+    const text = "SEGI-04 She burns the photograph.\n\nShe calls Tobe twice.\nNo answer.\n\n\nThe phone rings.";
+    expect(splitEntries(text, "blank-lines")).toEqual([{ ref: "SEGI-04", text: "She burns the photograph." }, { ref: "", text: "She calls Tobe twice.\nNo answer." }, { ref: "", text: "The phone rings." }]);
+    expect(splitEntries(text, "paragraphs").map((entry) => entry.text)).toEqual(["She burns the photograph.", "She calls Tobe twice.", "No answer.", "The phone rings."]);
+    expect(bestSplit("Just one paragraph.")).toBe("paragraphs");
+    expect([headingOf("INT. MORGUE - NIGHT\nCold."), headingOf("EXT/INT. CAR - DAY"), headingOf("Interior monologue")]).toEqual(["INT. MORGUE - NIGHT", undefined, undefined]);
+  });
+});
