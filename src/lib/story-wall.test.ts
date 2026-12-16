@@ -4,7 +4,7 @@ import { sceneIndex } from "./scene-index";
 import { synchroniseSceneMetadata } from "./screenplay-production";
 import { parseFountain } from "./screenplay-elements";
 import {
-  activeArrangement, addCard, addCharacter, addContainer, breakdownMarkdown, cardsFromScript, cardsIn, chronologyFor, combineCards, createWall, deleteCard, demoWall,
+  activeArrangement, addArrangement, addCard, addCharacter, addContainer, addNote, breakdownMarkdown, compareArrangements, deleteArrangement, noteAsBeat, notesFromBeats, renameArrangement, switchArrangement, cardsFromScript, cardsIn, chronologyFor, combineCards, createWall, deleteCard, demoWall,
   fromPrototype, importEntries, moveInChronology, parseEntries, placeCard, presentationOrder, pushHistory, redoWall, removeContainer, undoWall, updateCard, validateWall,
 } from "./story-wall";
 
@@ -123,6 +123,70 @@ describe("story wall model", () => {
     expect(md).toContain("## Episode 2\n\n2. **After**");
     expect(md).not.toContain("SECRET NOTE");
     expect(breakdownMarkdown("X", wall, { includeRefs: true })).toContain("(ADA-01)");
+  });
+});
+
+describe("sticky notes, beats and arrangements", () => {
+  it("puts a sticky note before or after a placed card, or at the end of an episode", () => {
+    let { wall, ada, e1 } = wallWithCast();
+    const a = addCard(wall, { ownerId: ada.id, shortTitle: "A" }); wall = a.wall;
+    const b = addCard(wall, { ownerId: ada.id, shortTitle: "B" }); wall = b.wall;
+    wall = placeCard(wall, a.card.id, e1.id); wall = placeCard(wall, b.card.id, e1.id);
+    wall = addNote(wall, "Cliffhanger here", { after: a.card.id }).wall;
+    wall = addNote(wall, "Cold open", { before: a.card.id }).wall;
+    wall = addNote(wall, "End of episode", { containerId: e1.id }).wall;
+    wall = addNote(wall, "Loose idea").wall;
+    const order = cardsIn(wall, e1.id).map((card) => card.kind === "note" ? `note:${card.description}` : card.shortTitle);
+    expect(order).toEqual(["note:Cold open", "A", "note:Cliffhanger here", "B", "note:End of episode"]);
+    expect(cardsIn(wall, null).map((card) => card.description)).toEqual(["Loose idea"]);
+    const note = wall.cards.find((card) => card.description === "Cold open")!;
+    expect(note).toMatchObject({ kind: "note", ref: "", ownerId: "", participants: [] });
+    // Notes never get a reference number, take no part in chronology or shared scenes, and stay out of the breakdown unless asked.
+    expect(addCard(wall, { ownerId: ada.id }).card.ref).toBe("ADA-03");
+    expect(chronologyFor(wall, ada.id).map((card) => card.shortTitle)).toEqual(["A", "B"]);
+    expect(combineCards(wall, a.card.id, note.id, "x")).toBe(wall);
+    expect(presentationOrder(wall).map((item) => item.card.shortTitle)).toEqual(["A", "B"]);
+    expect(breakdownMarkdown("T", wall)).not.toContain("Cliffhanger");
+    expect(breakdownMarkdown("T", wall, { includeNotes: true })).toContain("1. **A**\n\n   *(no description)*\n\n> **Note:** Cliffhanger here\n\n2. **B**");
+  });
+
+  it("brings Beat Board beats across once, as sticky notes, and back out for Send to Script", () => {
+    let { wall } = wallWithCast();
+    const beats = [{ id: "b1", title: "Inciting incident", body: "The ambulance arrives.", colour: "#ffc6d9", x: 10, y: 20, sceneIds: ["s1"] }, { id: "b2", title: "Midpoint", x: 0, y: 0 }];
+    const first = notesFromBeats(wall, beats); wall = first.wall;
+    expect(first.added).toBe(2);
+    expect(wall.cards.map((card) => [card.kind, card.shortTitle, card.description, card.colour, card.source?.beatId])).toEqual([
+      ["note", "Inciting incident", "Inciting incident\nThe ambulance arrives.", "#ffc6d9", "b1"], ["note", "Midpoint", "Midpoint", "#fff27a", "b2"],
+    ]);
+    expect(notesFromBeats(wall, beats).added).toBe(0);
+    expect(noteAsBeat(wall.cards[0])).toMatchObject({ title: "Inciting incident", body: "The ambulance arrives.", colour: "#ffc6d9", sceneIds: ["s1"] });
+    expect(noteAsBeat(wall.cards[1])).toMatchObject({ title: "Midpoint", body: undefined });
+    const typed = addNote(wall, "Ada snaps\nShe throws the glass.").card;
+    expect(noteAsBeat(typed)).toMatchObject({ title: "Ada snaps", body: "She throws the glass." });
+  });
+
+  it("keeps alternative arrangements: duplicate, switch, rename, compare, delete", () => {
+    let { wall, ada, e1, e2 } = wallWithCast();
+    const a = addCard(wall, { ownerId: ada.id, shortTitle: "A" }); wall = a.wall;
+    const b = addCard(wall, { ownerId: ada.id, shortTitle: "B" }); wall = b.wall;
+    wall = placeCard(wall, a.card.id, e1.id); wall = placeCard(wall, b.card.id, e1.id);
+    const main = wall.activeArrangementId;
+    wall = addArrangement(wall, "B first", true);
+    const alt = wall.activeArrangementId;
+    wall = placeCard(wall, b.card.id, e1.id, a.card.id); wall = placeCard(wall, a.card.id, e2.id);
+    expect(titles(cardsIn(wall, e1.id))).toEqual(["B"]);
+    wall = switchArrangement(wall, main);
+    expect(titles(cardsIn(wall, e1.id))).toEqual(["A", "B"]); // the original order is untouched
+    const diff = compareArrangements(wall, main, alt);
+    expect([...diff.moved]).toEqual([a.card.id]);
+    expect(diff.right.map((col) => titles(col.cards))).toEqual([["B"], ["A"]]);
+    wall = renameArrangement(wall, alt, "Ending first");
+    expect(wall.arrangements.map((item) => item.name)).toEqual(["Main arrangement", "Ending first"]);
+    expect(titles(cardsIn(addArrangement(wall, "Blank", false), e1.id))).toEqual([]);
+    wall = deleteArrangement(wall, main);
+    expect([wall.arrangements.length, wall.activeArrangementId]).toEqual([1, alt]);
+    expect(deleteArrangement(wall, alt)).toBe(wall); // never the last one
+    expect(wall.cards).toHaveLength(2);
   });
 });
 

@@ -37,20 +37,32 @@ the screen is `src/components/StoryWallView.tsx`. The original standalone protot
 - **New in the integration**: "Cards from script scenes" makes one card per script scene (linked to the scene,
   heading as title, summary or first action line copied exactly; never duplicated); cards made from the script
   show "In script" and jump to their scene. Script character names are suggested when adding characters.
+- **Sticky notes**: plain notes (free text, six colours; no character, reference or chronology) added at the end of
+  any episode, before or after any placed card, or loose in Unassigned; dragged, ordered and undone like cards.
+  Left out of the story breakdown unless "Include sticky notes" is ticked.
+- **Beat Board folded in**: the Beat Board view and its split-screen pane are gone (the pane now shows Story Wall).
+  A project's beats come onto its wall as sticky notes when the wall is set up (or with "Bring in N Beat Board
+  beats"), once each, keeping title, text, colour and linked scenes. `projectData.beats` is left unchanged, so the
+  fold is reversible. Document → Send to Script now sends sticky notes (first line as the summary, rest as action).
+- **Alternative arrangements**: switch, Duplicate (copy the current order to try a variation), New (empty), Rename,
+  Delete (never the last), and Compare two arrangements side by side with moved cards highlighted. Cards are
+  shared by all arrangements; only placements differ.
 - Search, movement/status filters, Unassigned-only, zoom, print cards, warm wall look on device fonts (works
   offline in the desktop app), keyboard/phone placement via the card's Episode list and Move earlier/later.
 
-Verification: 10 unit tests in `src/lib/story-wall.test.ts`; browser run on Mortal Sin Episode 3 (51 script
+Verification: 13 unit tests in `src/lib/story-wall.test.ts`; a second browser run (older project with two beats:
+beats as notes, notes before/after/at the end, colour, undo/redo, duplicate arrangement, compare, switch back,
+breakdown with and without notes, Send to Script choices, save → reload → reopen); browser run on Mortal Sin Episode 3 (51 script
 cards, characters, placement by list and drag, undo/redo, Mode B import and its undo, shared scene,
 chronology, breakdown and Markdown save, JSON export, save → reload → reopen); phone layout checked.
 
 ## Pending
 
-- Named alternative arrangements, duplicate/compare (the model already supports several arrangements).
 - Rich episode/act workspace: markers, gap notes, minimap, bulk selection, placement conflict resolution.
 - Scene outline editor with structured heading fields, linked revisions, snapshots and reconciliation rules.
 - "Write this scene": turn a card into a scene heading and action in the screenplay (and keep them linked).
-- Bringing the Beat Board and Story Wall together (they overlap).
+  Parked until the workflow is decided (Send to Script already does a simple version for sticky notes).
+- Arrangement snapshots (dated copies) and a side-by-side compare that also shows order changes within an episode.
 - Mode A extraction review with source passages, manual boundaries and an optional consent-gated provider
   (Olukotan already has a user-key Anthropic adapter for breakdown tags that could be reused).
 - DOCX/PDF extraction for Mode B (Olukotan's existing DOCX/PDF importers could feed it), OCR states.

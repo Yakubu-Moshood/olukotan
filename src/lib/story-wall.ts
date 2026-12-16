@@ -1,4 +1,4 @@
-import type { StoryCardStatus, StoryWall, StoryWallArrangement, StoryWallCard, StoryWallCharacter, StoryWallContainer } from "../types";
+import type { Beat, StoryCardStatus, StoryWall, StoryWallArrangement, StoryWallCard, StoryWallCharacter, StoryWallContainer } from "../types";
 import type { SceneRow } from "./scene-index";
 
 /**
@@ -17,6 +17,8 @@ export const STORY_COLORS = ["#e3b421", "#8fa9c8", "#b79ac9", "#9aa982", "#d1826
 export const STATUSES: StoryCardStatus[] = ["Draft", "In review", "Approved", "Needs review"];
 export const DEFAULT_MOVEMENTS = ["Onset & Complication", "Escalation", "Resolution"];
 export const FORMATS = ["Series", "Web series", "Feature film", "Short film", "Vertical series", "Custom"];
+export const NOTE_COLOURS = ["#fff27a", "#ffc6d9", "#b9e6ff", "#c8f0b4", "#ffd59e", "#e3d4ff"];
+export const isNote = (card: StoryWallCard) => card.kind === "note";
 const NO_OWNER_PREFIX = "SC";
 
 let counter = 0;
@@ -140,7 +142,7 @@ export function removeContainer(wall: StoryWall, id: string): StoryWall {
 
 /** Cards on a character's own timeline (as owner or participant), in story chronology. */
 export function chronologyFor(wall: StoryWall, characterId: string, movement?: string): StoryWallCard[] {
-  return wall.cards.filter((card) => (card.ownerId === characterId || card.participants.includes(characterId)) && (!movement || card.movement === movement))
+  return wall.cards.filter((card) => !isNote(card) && (card.ownerId === characterId || card.participants.includes(characterId)) && (!movement || card.movement === movement))
     .sort((a, b) => a.chronology - b.chronology);
 }
 
@@ -167,7 +169,7 @@ export function moveInChronology(wall: StoryWall, cardId: string, characterId: s
  */
 export function combineCards(wall: StoryWall, cardId: string, otherId: string, description: string): StoryWall {
   const card = wall.cards.find((item) => item.id === cardId), other = wall.cards.find((item) => item.id === otherId);
-  if (!card || !other || card.id === other.id) return wall;
+  if (!card || !other || card.id === other.id || isNote(card) || isNote(other)) return wall;
   const sources = [...new Set([...(card.sharedFrom?.length ? card.sharedFrom : [card.id]), ...(other.sharedFrom?.length ? other.sharedFrom : [other.id])])];
   let next = updateCard(wall, card.id, { sharedFrom: sources, participants: [...new Set([...card.participants, ...other.participants, ...(other.ownerId ? [other.ownerId] : [])])], description, shortTitle: card.shortTitle.startsWith("Shared: ") ? card.shortTitle : `Shared: ${card.shortTitle}` });
   next = updateCard(next, other.id, { status: "Needs review" });
@@ -222,9 +224,10 @@ export function cardsFromScript(wall: StoryWall, rows: SceneRow[], ownerId = "",
 // ── Generated breakdown ───────────────────────────────────────────────────────────────────────
 
 /** Placed cards in presentation order (container order, then placement order); a shared scene appears once. */
-export function presentationOrder(wall: StoryWall): { card: StoryWallCard; container: StoryWallContainer }[] {
+export function presentationOrder(wall: StoryWall, options: { includeNotes?: boolean } = {}): { card: StoryWallCard; container: StoryWallContainer }[] {
   const seen = new Set<string>(); const out: { card: StoryWallCard; container: StoryWallContainer }[] = [];
   for (const container of wall.containers) for (const card of cardsIn(wall, container.id)) {
+    if (isNote(card) && !options.includeNotes) continue;
     const key = card.sharedFrom?.length ? [...card.sharedFrom].sort().join("|") : card.id;
     if (seen.has(key)) continue; seen.add(key); out.push({ card, container });
   }
@@ -232,18 +235,86 @@ export function presentationOrder(wall: StoryWall): { card: StoryWallCard; conta
 }
 
 /** The story breakdown as Markdown, in presentation order. Editorial notes are left out. */
-export function breakdownMarkdown(title: string, wall: StoryWall, options: { includeRefs?: boolean } = {}): string {
+export function breakdownMarkdown(title: string, wall: StoryWall, options: { includeRefs?: boolean; includeNotes?: boolean } = {}): string {
   const lines = [`# ${title}`, ""];
   if (wall.logline) lines.push(`*${wall.logline}*`, "");
   let current = "", n = 0;
-  for (const { card, container } of presentationOrder(wall)) {
+  for (const { card, container } of presentationOrder(wall, options)) {
     if (container.id !== current) { current = container.id; lines.push(`## ${container.name}`, ""); }
+    if (isNote(card)) { lines.push(`> **Note:** ${card.description.trim().split("\n").join("\n> ")}`, ""); continue; }
     n++;
     const heading = card.heading && card.heading !== card.shortTitle ? ` — ${card.heading}` : "";
     lines.push(`${n}. **${card.shortTitle || card.ref}**${options.includeRefs ? ` (${card.ref})` : ""}${heading}`, "", card.description.trim() ? card.description.trim().split("\n").map((line) => `   ${line}`).join("\n") : "   *(no description)*", "");
   }
-  if (!n) lines.push("*No cards are placed in an episode or act yet.*", "");
+  if (!n && !lines.some((line) => line.startsWith("> **Note"))) lines.push("*No cards are placed in an episode or act yet.*", "");
   return lines.join("\n");
+}
+
+// ── Sticky notes ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Adds a plain sticky note. With a container it's placed there: before or after a given card, or at the end.
+ * Without one it goes to Unassigned.
+ */
+export function addNote(wall: StoryWall, text = "", place: { containerId?: string | null; before?: string; after?: string } = {}, colour = NOTE_COLOURS[0]): { wall: StoryWall; card: StoryWallCard } {
+  const card: StoryWallCard = { id: storyId("note"), kind: "note", colour, ref: "", shortTitle: "", description: text, ownerId: "", participants: [], movement: "", chronology: 0, status: "Draft", source: { mode: "manual" } };
+  let next: StoryWall = { ...wall, cards: [...wall.cards, card] };
+  const containerId = place.containerId ?? (place.before ? placementOf(wall, place.before)?.containerId : place.after ? placementOf(wall, place.after)?.containerId : null) ?? null;
+  if (containerId) {
+    let before: string | null = place.before ?? null;
+    if (!before && place.after) { const list = cardsIn(wall, containerId); const at = list.findIndex((item) => item.id === place.after); before = at >= 0 ? list[at + 1]?.id ?? null : null; }
+    next = placeCard(next, card.id, containerId, before);
+  }
+  return { wall: next, card };
+}
+
+// ── Beats from the old Beat Board ─────────────────────────────────────────────────────────────
+
+/** Brings Beat Board beats onto the wall as sticky notes (once each; the beats themselves are left as they were). */
+export function notesFromBeats(wall: StoryWall, beats: Beat[]): { wall: StoryWall; added: number } {
+  const done = new Set(wall.cards.map((card) => card.source?.beatId).filter(Boolean));
+  let next = wall, added = 0;
+  for (const beat of beats) {
+    if (done.has(beat.id)) continue;
+    const text = [beat.title, beat.body].filter((part) => part?.trim()).join("\n");
+    const made = addNote(next, text, {}, beat.colour || NOTE_COLOURS[0]);
+    next = { ...made.wall, cards: made.wall.cards.map((card) => card.id === made.card.id ? { ...card, shortTitle: beat.title, source: { mode: "beat", beatId: beat.id, sceneIds: beat.sceneIds } } : card) };
+    added++;
+  }
+  return { wall: next, added };
+}
+
+/** A sticky note as the text Send to Script uses: first line as the summary, the rest (if any) as the action. */
+export function noteAsBeat(card: StoryWallCard): Beat {
+  const [first = "", ...rest] = card.description.split("\n");
+  const body = rest.join("\n").trim();
+  return { id: card.id, title: first.trim() || card.shortTitle || "Note", body: body || undefined, colour: card.colour, x: 0, y: 0, sceneIds: card.source?.sceneIds };
+}
+
+// ── Arrangements ──────────────────────────────────────────────────────────────────────────────
+
+/** A new arrangement, empty or copied from the current one, which becomes the active one. */
+export function addArrangement(wall: StoryWall, name: string, copyCurrent: boolean): StoryWall {
+  const arrangement: StoryWallArrangement = { id: storyId("arr"), name: name.trim() || "New arrangement", placements: copyCurrent ? activeArrangement(wall).placements.map((item) => ({ ...item })) : [] };
+  return { ...wall, arrangements: [...wall.arrangements, arrangement], activeArrangementId: arrangement.id };
+}
+export const switchArrangement = (wall: StoryWall, id: string): StoryWall => wall.arrangements.some((item) => item.id === id) ? { ...wall, activeArrangementId: id } : wall;
+export const renameArrangement = (wall: StoryWall, id: string, name: string): StoryWall => ({ ...wall, arrangements: wall.arrangements.map((item) => item.id === id ? { ...item, name: name.trim() || item.name } : item) });
+/** Deletes an arrangement (never the last one). Cards are untouched. */
+export function deleteArrangement(wall: StoryWall, id: string): StoryWall {
+  if (wall.arrangements.length < 2) return wall;
+  const arrangements = wall.arrangements.filter((item) => item.id !== id);
+  return { ...wall, arrangements, activeArrangementId: wall.activeArrangementId === id ? arrangements[0].id : wall.activeArrangementId };
+}
+/** Where every scene card sits in two arrangements, for comparing them. */
+export function compareArrangements(wall: StoryWall, leftId: string, rightId: string) {
+  const at = (id: string) => { const arrangement = wall.arrangements.find((item) => item.id === id); const map = new Map<string, { containerId: string; index: number }>();
+    arrangement?.placements.forEach((p, index) => map.set(p.cardId, { containerId: p.containerId, index })); return map; };
+  const left = at(leftId), right = at(rightId);
+  const view = (id: string) => wall.containers.map((container) => ({ container, cards: (wall.arrangements.find((item) => item.id === id)?.placements ?? []).filter((p) => p.containerId === container.id)
+    .flatMap((p) => wall.cards.find((card) => card.id === p.cardId) ?? []).filter((card) => !isNote(card)) }));
+  const moved = new Set(wall.cards.filter((card) => !isNote(card) && left.get(card.id)?.containerId !== right.get(card.id)?.containerId).map((card) => card.id));
+  return { left: view(leftId), right: view(rightId), moved };
 }
 
 // ── Backup and validation ─────────────────────────────────────────────────────────────────────

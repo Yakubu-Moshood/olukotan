@@ -116,7 +116,7 @@ export interface Beat {
   title: string;
   body?: string;
   colour?: string;
-  /** Position on the Beat Board canvas, in board pixels. */
+  /** Position on the old Beat Board canvas, in board pixels. Beats now appear on the Story Wall as sticky notes; this list is kept unchanged. */
   x: number;
   y: number;
   /** Scenes this beat is linked to. */
@@ -217,6 +217,10 @@ export interface StoryWallContainer { id: string; name: string; kind: "episode" 
 /** A source card: what happens. Where it sits on the wall is a separate placement. */
 export interface StoryWallCard {
   id: string;
+  /** "note" is a plain sticky note (free text and a colour; no character, reference or chronology). Default "scene". */
+  kind?: "scene" | "note";
+  /** Sticky-note colour. */
+  colour?: string;
   /** Visible, stable reference (MARA-03). Kept when the owner changes. */
   ref: string;
   shortTitle: string; description: string;
@@ -227,7 +231,7 @@ export interface StoryWallCard {
   chronology: number;
   status: StoryCardStatus; heading?: string; notes?: string;
   /** Where the card came from; imported text is kept exactly as written. */
-  source?: { mode: "manual" | "B" | "script"; filename?: string; importedAt?: string; sceneId?: string };
+  source?: { mode: "manual" | "B" | "script" | "beat"; filename?: string; importedAt?: string; sceneId?: string; beatId?: string; sceneIds?: string[] };
   /** For a shared scene: the ids of the source cards it combines (both are kept). */
   sharedFrom?: string[];
 }

@@ -109,11 +109,11 @@ export function ScriptNotesDialog({ elements, onGo, onDelete, onClose }: { eleme
   </Modal>;
 }
 
-/** Document → Send to Script (Ctrl+Shift+C): turn Beat Board beats into scenes at the cursor. */
+/** Document → Send to Script (Ctrl+Shift+C): turn Story Wall sticky notes into scenes at the cursor. */
 export function SendToScriptDialog({ beats, onSend, onClose }: { beats: Beat[]; onSend(beats: Beat[]): void; onClose(): void }) {
   const [chosen, setChosen] = useState<string[]>([]);
   return <Modal title="Send to Script" eyebrow="Document" onClose={onClose} width={480} footer={<><button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!chosen.length} onClick={() => onSend(beats.filter((beat) => chosen.includes(beat.id)))}>Send {chosen.length || ""} to script</button></>}>
-    {!beats.length && <p className="hint">The Beat Board is empty. Add beats in View → Beat Board first.</p>}
+    {!beats.length && <p className="hint">There are no sticky notes yet. Add them in View → Story Wall first.</p>}
     {beats.map((beat) => <Check key={beat.id} label={`${beat.title}${beat.body ? ` — ${beat.body.slice(0, 60)}` : ""}`} checked={chosen.includes(beat.id)} onChange={(on) => setChosen(on ? [...chosen, beat.id] : chosen.filter((id) => id !== beat.id))}/>)}
   </Modal>;
 }

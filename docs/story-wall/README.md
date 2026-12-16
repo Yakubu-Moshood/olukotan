@@ -7,6 +7,9 @@ Open a project, then **View → Story Wall**.
   screenplay, or press **Try the demo wall** to explore a fictional example that is never saved.
 - **Cards**: New scene card, then edit it in the panel on the right. Drag cards from Unassigned into episodes (or
   use the Episode list and the Move earlier/later buttons). Character story shows one character's own chronology.
+- **Sticky notes**: New sticky note (loose), "Sticky note" at the bottom of an episode (at the end), or "Sticky
+  note before / after" in a card's details. Pick a colour; drag them like cards. Old Beat Board beats appear here.
+- **Arrangements**: try another order with Duplicate, switch from the list, and Compare two side by side.
 - **Bring in scenes**: Import exact breakdown (Mode B) keeps every entry's text as written; Cards from script
   scenes adds a card for each scene not already on the wall.
 - **Generate breakdown**: the story in presentation order, as Markdown.
