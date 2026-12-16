@@ -64,6 +64,8 @@ chronology, breakdown and Markdown save, JSON export, save → reload → reopen
 
 - **Mode B references on their own line, and sections:** a reference may sit alone on its line (or end a Word line break) with the scene text underneath, e.g. `JOCHEBED-01` ↵ text. All-caps headings between entries ("ONSET & COMPLICATION") are read as sections, never appended to the previous card; a title or intro before the first entry is left out. When the cards belong to a character, the file's sections can become that character's movements (ticked by default; movements their existing cards still use are kept) and each card goes into its section. A file whose references use a character's prefix picks that character by default. Imported cards are titled from their first words instead of "Imported scene". Verified with a 130-card Word breakdown (4 sections → 26/33/40/31 cards).
 
+- **Board scrolling, bold text and a hideable sidebar:** on desktop the board fits the window and scrolls (it used to grow to its full height and be cut off, so long columns couldn't be reached). Card descriptions, card notes and sticky notes take Ctrl+B / Ctrl+I / Ctrl+U and the toolbar's B/I/U, stored as the script's Fountain markers (**bold**, *italic*, _underline_) and shown formatted on the cards; the toolbar acts on the Story Wall box last typed in, otherwise the script. The sidebar can be hidden from the button beside the Story Wall title; the choice is remembered on that device only.
+
 ## Pending
 
 - Rich episode/act workspace: markers, gap notes, minimap, bulk selection, placement conflict resolution.

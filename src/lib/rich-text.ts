@@ -115,3 +115,35 @@ export function autoCapitalise(previous: string, next: string, cursor: number): 
   }
   return next;
 }
+
+const MARKERS: Record<Style, string> = { bold: "**", italic: "*", underline: "_" };
+
+/**
+ * Bold / italic / underline for a plain text box that shows the Fountain markers (Story Wall card text). Wraps the
+ * selection in the style's markers, or removes them when it is already wrapped. Markers hug the words (spaces at the
+ * edges stay outside) and each line is wrapped separately, since emphasis doesn't cross a line break. With nothing
+ * selected, an empty pair is inserted with the cursor between. Offsets are raw text offsets (textarea selection).
+ */
+export function toggleMarkers(text: string, start: number, end: number, style: Style): { text: string; start: number; end: number } {
+  const marker = MARKERS[style], m = marker.length;
+  // Already wrapped just outside the selection: **|word|** → word. (A lone * must not be half of a **.)
+  const lone = (at: number) => style !== "italic" || (text[at - 1] !== "*" && text[at + 1] !== "*") || text.slice(at - 2, at + 1) === "***";
+  if (start < end && text.slice(start - m, start) === marker && text.slice(end, end + m) === marker && lone(start - 1) && lone(end))
+    return { text: text.slice(0, start - m) + text.slice(start, end) + text.slice(end + m), start: start - m, end: end - m };
+  const selected = text.slice(start, end);
+  // The selection includes its markers: |**word**| → word.
+  if (selected.length > 2 * m && selected.startsWith(marker) && selected.endsWith(marker) && !selected.slice(m, -m).includes("\n"))
+    return { text: text.slice(0, start) + selected.slice(m, -m) + text.slice(end), start, end: end - 2 * m };
+  if (start === end) return { text: text.slice(0, start) + marker + marker + text.slice(end), start: start + m, end: start + m };
+  const wrapped = selected.split("\n").map((line) => {
+    const lead = line.match(/^\s*/u)![0], trail = line.slice(lead.length).match(/\s*$/u)![0];
+    const core = line.slice(lead.length, line.length - trail.length);
+    return core ? `${lead}${marker}${core}${marker}${trail}` : line;
+  }).join("\n");
+  const next = text.slice(0, start) + wrapped + text.slice(end);
+  if (!selected.includes("\n")) { // keep the same words selected, inside the markers, so a second Ctrl+B undoes it
+    const lead = selected.match(/^\s*/u)![0].length, core = selected.trim().length;
+    return { text: next, start: start + lead + m, end: start + lead + m + core };
+  }
+  return { text: next, start, end: start + wrapped.length };
+}

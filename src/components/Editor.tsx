@@ -57,6 +57,7 @@ import type { Stationery } from "../lib/stationery";
 import { CollabSession, applyPatch, diffElements, sessionCode, type ChatMessage, type CollabMessage, type Participant } from "../lib/collab";
 import type { SpeechLine } from "../lib/speech";
 import { CHARACTER_EXTENSIONS } from "../lib/screenplay-production";
+import { formatStoryWallField } from "../lib/story-wall-format";
 
 const SHORTCUT_TYPES: Record<string, ScreenplayElementType> = { "1": "scene-heading", "2": "action", "3": "character", "4": "parenthetical", "5": "dialogue", "6": "transition", "7": "shot", "0": "general" };
 const DEFAULT_TOOLBAR: ToolbarPrefs = { showToolbar: true, showRuler: true, showStatusBar: true, hidden: [] };
@@ -343,7 +344,8 @@ export function Editor(props: EditorProps) {
   };
 
   const activeHandle = () => lineHandle(active?.id);
-  const toggleFormat = (style: Style) => activeHandle()?.toggle(style);
+  // In a Story Wall text box, B/I/U format that box; otherwise the script line.
+  const toggleFormat = (style: Style) => { if (!formatStoryWallField(style)) activeHandle()?.toggle(style); };
   const onFormat = (index: number, next: string, start: number, end: number) => {
     const elements = [...document.elements]; elements[index] = { ...elements[index], text: next };
     commitDocument({ ...document, elements }, { index, cursor: start, end });
