@@ -66,6 +66,8 @@ chronology, breakdown and Markdown save, JSON export, save → reload → reopen
 
 - **Board scrolling, bold text and a hideable sidebar:** on desktop the board fits the window and scrolls (it used to grow to its full height and be cut off, so long columns couldn't be reached). Card descriptions, card notes and sticky notes take Ctrl+B / Ctrl+I / Ctrl+U and the toolbar's B/I/U, stored as the script's Fountain markers (**bold**, *italic*, _underline_) and shown formatted on the cards; the toolbar acts on the Story Wall box last typed in, otherwise the script. The sidebar can be hidden from the button beside the Story Wall title; the choice is remembered on that device only.
 
+- **Formatted card text and an independently scrolling Unassigned column:** card descriptions, card notes and sticky notes are edited in a formatted box (`RichTextArea`) that shows bold, italic and underline as you type (Ctrl+B/I/U or the toolbar), with line breaks kept; the stored text is still Fountain markers, written per line. On desktop the Unassigned column scrolls on its own and stays in view, so its cards can be browsed while the episodes stay still. Cards keep the writer's line breaks.
+
 ## Pending
 
 - Rich episode/act workspace: markers, gap notes, minimap, bulk selection, placement conflict resolution.
