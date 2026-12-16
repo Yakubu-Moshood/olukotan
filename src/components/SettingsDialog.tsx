@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { FolderOpen, X } from "lucide-react";
-import { desktop } from "../platform";
+import { useEffect, useState } from "react";
+import { Download, FolderOpen, RefreshCw, X } from "lucide-react";
+import { appVersion, desktop, openExternal } from "../platform";
+import { checkForUpdate, RELEASES_PAGE, type UpdateInfo } from "../lib/updates";
 import type { AppSettings } from "../types";
 
 export function SettingsDialog({ initial, onClose, onSave, webMode }: { initial: AppSettings; onClose(): void; onSave(value: AppSettings): Promise<void>; webMode: boolean }) {
@@ -16,9 +17,37 @@ export function SettingsDialog({ initial, onClose, onSave, webMode }: { initial:
       {webMode && <fieldset className="settings-group"><legend>Google Drive</legend><label>OAuth client ID<input value={value.googleClientId} onChange={(e) => setValue({ ...value, googleClientId: e.target.value })} placeholder="000000000000-example.apps.googleusercontent.com"/></label>
         <label className="check-label"><input type="checkbox" checked={value.driveSyncEnabled} onChange={(e) => setValue({ ...value, driveSyncEnabled: e.target.checked })}/><span>Enable explicit Google Drive sync</span></label>
         <p className="hint">Olukotan requests access only to files it creates. Sign-in tokens are kept in memory, not stored in the project.</p></fieldset>}
+      <UpdatesSection/>
       <p className="hint">Settings stay on this computer. Telemetry is not collected.</p>{error && <div className="error">{error}</div>}
       <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={busy}>{busy ? "Saving…" : "Save settings"}</button></div>
     </form>
   </section></div>;
 }
 
+
+/** Shows the installed version and checks GitHub for a newer installer (desktop). The web and phone app update on reopen. */
+function UpdatesSection() {
+  const [version, setVersion] = useState<string | null | undefined>(undefined);
+  const [state, setState] = useState<"idle" | "checking" | "latest" | "available" | "error">("idle");
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  useEffect(() => { void appVersion().then(setVersion).catch(() => setVersion(null)); }, []);
+  const check = async () => {
+    if (!version) return;
+    setState("checking");
+    try { const found = await checkForUpdate(version); setUpdate(found); setState(found ? "available" : "latest"); }
+    catch { setState("error"); }
+  };
+  return <fieldset className="settings-group"><legend>Updates</legend>
+    {version === undefined ? <p className="hint">Checking this copy's version…</p> : !version
+      ? <p className="hint">This is the web and phone version of Olukotan. It updates by itself: close the app fully and open it again to load the newest version.</p>
+      : <>
+        <div className="settings-update"><span>Installed: <b>Olukotan {version}</b></span>
+          <button type="button" className="secondary" disabled={state === "checking"} onClick={() => void check()}><RefreshCw size={15}/> {state === "checking" ? "Checking…" : "Check for updates"}</button></div>
+        {state === "latest" && <p className="hint" role="status">You have the latest version.</p>}
+        {state === "available" && update && <div className="settings-update available" role="status"><span><b>Olukotan {update.version}</b> is available. Download the installer and run it; your scripts are kept.</span>
+          <button type="button" className="primary" onClick={() => void openExternal(update.downloadUrl)}><Download size={15}/> Download</button></div>}
+        {state === "error" && <p className="error" role="status">Couldn't reach GitHub. Check your internet connection, or <button type="button" className="link-button" onClick={() => void openExternal(RELEASES_PAGE)}>open the releases page</button>.</p>}
+        <p className="hint">A new version is usually ready about 4 minutes after a change is merged.</p>
+      </>}
+  </fieldset>;
+}
