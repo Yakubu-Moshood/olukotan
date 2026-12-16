@@ -112,3 +112,64 @@ export async function parseDocx(bytes: Uint8Array): Promise<LayoutImportResult &
     : paragraphsToDocument(plain);
   return result;
 }
+
+
+/**
+ * A Word document's paragraphs as plain text, for Story Wall's exact import. Word's automatic numbering isn't part of
+ * the text, so numbered (and bulleted) list paragraphs are written out as "1. …", "2. …" so each becomes an entry.
+ * Text is otherwise kept exactly as written (no formatting marks are added).
+ */
+export async function docxPlainText(bytes: Uint8Array): Promise<string> {
+  const files = await readZip(bytes);
+  const documentXml = files.get("word/document.xml");
+  if (!documentXml) throw new Error("This Word file has no document body. Nothing was imported.");
+  const doc = new DOMParser().parseFromString(new TextDecoder().decode(documentXml), "application/xml");
+  if (doc.getElementsByTagName("parsererror").length) throw new Error("This Word document is damaged and could not be read. Nothing was imported.");
+  // Numbering usually comes from the paragraph style ("List Number", "List Number 2"…), so read it from styles.xml too.
+  const styleNumbering = new Map<string, { level: number } | null>();
+  const stylesXml = files.get("word/styles.xml");
+  if (stylesXml) {
+    const styles = new DOMParser().parseFromString(new TextDecoder().decode(stylesXml), "application/xml");
+    const raw = new Map<string, { numbered: boolean; level?: number; basedOn?: string }>();
+    for (const style of [...styles.getElementsByTagNameNS(W, "style")]) {
+      const id = attr(style, "styleId"); if (!id) continue;
+      const pPr = child(style, "pPr"); const numPr = pPr && child(pPr, "numPr");
+      const numId = attr(numPr && child(numPr, "numId"), "val");
+      const ilvl = attr(numPr && child(numPr, "ilvl"), "val");
+      // Word's "List Number 2", "List Bullet 3"… are separate lists drawn as sub-points: treat them as level 1+.
+      const name = attr(child(style, "name"), "val") ?? id;
+      const nested = name.match(/^list (?:number|bullet|continue)\s*(\d)$/iu);
+      raw.set(id, { numbered: Boolean(numPr) && numId !== "0", level: ilvl !== null ? Number(ilvl) : nested ? Number(nested[1]) - 1 : undefined, basedOn: attr(child(style, "basedOn"), "val") ?? undefined });
+    }
+    const resolve = (id: string, depth = 0): { level: number } | null => {
+      const style = raw.get(id); if (!style || depth > 8) return null;
+      if (style.numbered) return { level: style.level ?? 0 };
+      return style.basedOn ? resolve(style.basedOn, depth + 1) : null;
+    };
+    for (const id of raw.keys()) styleNumbering.set(id, resolve(id));
+  }
+  const out: string[] = [];
+  let number = 0;
+  for (const paragraph of [...doc.getElementsByTagNameNS(W, "p")]) {
+    if (paragraph.parentElement?.localName === "txbxContent") continue;
+    const pPr = child(paragraph, "pPr");
+    const ownNumPr = pPr && child(pPr, "numPr");
+    const styleId = attr(pPr && child(pPr, "pStyle"), "val");
+    const fromStyle = styleId ? styleNumbering.get(styleId) ?? null : null;
+    // numId 0 on the paragraph switches numbering off.
+    const numbered = ownNumPr ? attr(child(ownNumPr, "numId"), "val") !== "0" : Boolean(fromStyle);
+    const numPr = numbered ? (ownNumPr ?? pPr) : null;
+    const ownLevel = attr(ownNumPr && child(ownNumPr, "ilvl"), "val");
+    const level = ownLevel !== null ? Number(ownLevel) : fromStyle?.level ?? 0;
+    let text = "";
+    for (const run of [...paragraph.getElementsByTagNameNS(W, "r")]) for (const node of [...run.children]) {
+      if (node.localName === "t") text += node.textContent ?? "";
+      else if (node.localName === "tab") text += "\t";
+      else if (node.localName === "br" && attr(node, "type") !== "page") text += "\n";
+    }
+    // A top-level list item starts a new numbered entry; sub-items stay with the entry above them.
+    if (numPr && level === 0 && text.trim()) { number++; out.push(`${number}. ${text.trim()}`); }
+    else out.push(numPr && text.trim() ? `   ${text.trim()}` : text);
+  }
+  return out.join("\n");
+}

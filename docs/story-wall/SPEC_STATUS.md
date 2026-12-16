@@ -28,7 +28,10 @@ the screen is `src/components/StoryWallView.tsx`. The original standalone protot
 - **Undo/redo** for every wall change (cards, placement, chronology, import, combine, delete, characters,
   episodes, restore), per open project. History is not stored in the project file (by design: it would bloat
   every save and Drive sync).
-- **Mode B exact import** (.txt/.md): numbered or referenced entries, preview before commit, chosen owner,
+- **Mode B exact import** (.docx, .txt, .md): Word's automatic numbering (on the paragraph or its "List Number" style)
+  is read so each numbered scene becomes a card, with sub-points kept on their scene; the writer can re-split by
+  numbered entries, blank-line blocks or every paragraph in the preview; an entry starting with INT./EXT. gets it as the
+  card's heading (the text itself is unchanged); numbered or referenced entries, preview before commit, chosen owner,
   references from the file kept unless already in use, source filename and date recorded, one undo step.
 - **Generated breakdown** in presentation order, shared scenes once, editorial notes excluded, optional card
   references; copy or save as Markdown.
@@ -49,6 +52,7 @@ the screen is `src/components/StoryWallView.tsx`. The original standalone protot
 - **Alternative arrangements**: switch, Duplicate (copy the current order to try a variation), New (empty), Rename,
   Delete (never the last), and Compare two arrangements side by side with moved cards highlighted. Cards are
   shared by all arrangements; only placements differ.
+- The Project wall / Character story switch slides; with no characters yet, Character story asks for one.
 - Search, movement/status filters, Unassigned-only, zoom, print cards, warm wall look on device fonts (works
   offline in the desktop app), keyboard/phone placement via the card's Episode list and Move earlier/later.
 
@@ -67,7 +71,7 @@ chronology, breakdown and Markdown save, JSON export, save → reload → reopen
 - Arrangement snapshots (dated copies) and a side-by-side compare that also shows order changes within an episode.
 - Mode A extraction review with source passages, manual boundaries and an optional consent-gated provider
   (Olukotan already has a user-key Anthropic adapter for breakdown tags that could be reused).
-- DOCX/PDF extraction for Mode B (Olukotan's existing DOCX/PDF importers could feed it), OCR states.
+- PDF extraction for Mode B (Olukotan's PDF importer could feed it), OCR states.
 - Printable A4/Letter card sheets with 4/6 cards and cutting guides (Print cards currently prints the wall).
 - Notes on gaps/containers/project, relationship links, chronology warnings.
 - Touch drag on phones (placement on phones uses the Episode list and Move buttons for now).

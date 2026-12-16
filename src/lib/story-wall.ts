@@ -192,6 +192,29 @@ export function parseEntries(text: string): ImportEntry[] {
   return out.length ? out : text.trim() ? [{ ref: "", text: text.trim() }] : [];
 }
 
+export type SplitMode = "numbered" | "blank-lines" | "paragraphs";
+export const SPLIT_LABELS: Record<SplitMode, string> = { numbered: "Numbered entries (1. 2. … or MARA-03)", "blank-lines": "Blocks separated by a blank line", paragraphs: "Every paragraph" };
+const REF_START = /^([A-Z][A-Z0-9_]+-\d+)\s+([\s\S]+)$/u;
+const withRef = (text: string): ImportEntry => { const match = text.match(REF_START); return match ? { ref: match[1], text: match[2] } : { ref: "", text }; };
+
+/** Splits imported text into entries the way the writer chooses. Text inside each entry is kept exactly. */
+export function splitEntries(text: string, mode: SplitMode): ImportEntry[] {
+  const clean = text.replace(/\r/gu, "");
+  if (mode === "numbered") return parseEntries(clean);
+  if (mode === "blank-lines") return clean.split(/\n[ \t]*\n+/u).map((block) => block.replace(/^\n+|\n+$/gu, "")).filter((block) => block.trim()).map(withRef);
+  return clean.split("\n").filter((line) => line.trim()).map(withRef);
+}
+
+/** The split that finds more than one entry, trying numbered entries first, then blank-line blocks, then paragraphs. */
+export function bestSplit(text: string): SplitMode {
+  if (parseEntries(text).length > 1) return "numbered";
+  if (splitEntries(text, "blank-lines").length > 1) return "blank-lines";
+  return "paragraphs";
+}
+
+/** A scene heading at the start of an entry ("INT. MORGUE - NIGHT"), used to fill the card's heading. The text is untouched. */
+export const headingOf = (text: string) => { const first = text.split("\n")[0].trim(); return /^(?:INT|EXT|INT\.?\/EXT|I\/E|EST)[.\s]/iu.test(first) ? first : undefined; };
+
 /** Commits import entries as unassigned cards, in one step. References in the file are kept; missing ones are made from the owner. */
 export function importEntries(wall: StoryWall, entries: ImportEntry[], ownerId: string, filename: string, importedAt = new Date().toISOString()): StoryWall {
   let next = wall; const taken: string[] = [];
@@ -200,7 +223,8 @@ export function importEntries(wall: StoryWall, entries: ImportEntry[], ownerId: 
     // A reference from the file is kept unless another card already uses it.
     const ref = entry.ref && !existing.has(entry.ref) && !taken.includes(entry.ref) ? entry.ref : nextRef(next, ownerId, taken);
     taken.push(ref);
-    next = addCard(next, { ownerId, ref, shortTitle: "Imported scene", description: entry.text, source: { mode: "B", filename, importedAt } }).wall;
+    const heading = headingOf(entry.text);
+    next = addCard(next, { ownerId, ref, shortTitle: heading ?? "Imported scene", heading, description: entry.text, source: { mode: "B", filename, importedAt } }).wall;
   }
   return next;
 }
