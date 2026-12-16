@@ -231,7 +231,9 @@ export interface StoryWallCard {
   chronology: number;
   status: StoryCardStatus; heading?: string; notes?: string;
   /** Where the card came from; imported text is kept exactly as written. */
-  source?: { mode: "manual" | "B" | "script" | "beat"; filename?: string; importedAt?: string; sceneId?: string; beatId?: string; sceneIds?: string[] };
+  source?: { mode: "manual" | "B" | "script" | "beat" | "character-story"; filename?: string; importedAt?: string; sceneId?: string; beatId?: string; sceneIds?: string[];
+    /** For character-story imports: whose story it was, and whether the pieces were written by AI (otherwise the writer's own words). */
+    characterId?: string; ai?: boolean };
   /** For a shared scene: the ids of the source cards it combines (both are kept). */
   sharedFrom?: string[];
 }
