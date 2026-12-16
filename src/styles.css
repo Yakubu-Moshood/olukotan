@@ -604,3 +604,6 @@
   .sw-column.unassigned .sw-column-head{position:sticky;top:-9px;z-index:1;background:#f8f0df;margin:-9px -9px 0;padding:9px 9px 6px}
 }
 .sw-desc,.sw-note p{white-space:pre-line}
+.settings-update{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:4px 0}
+.settings-update button{display:inline-flex;align-items:center;gap:6px}
+.settings-update.available{padding:9px 10px;border-radius:8px;background:#fff6df;border:1px solid #ecd28f}
