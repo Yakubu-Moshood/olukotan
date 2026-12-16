@@ -9,7 +9,6 @@ import { TitlePageDialog } from "./TitlePageDialog";
 import { RichLine, type LineFragment, type RichLineHandle } from "./RichLine";
 import { autoCapitalise, replaceRange, splitFormatted, visibleLength, visibleText, type Style } from "../lib/rich-text";
 import { IndexCards, Navigator } from "./Navigator";
-import { BeatBoard } from "./BeatBoard";
 import { moveScene, sceneIndex, type SceneRow } from "../lib/scene-index";
 import { automaticContinued, autocompleteSuggestions, displaySceneNumber, getAutocompleteContext, removeSceneNumbers, renderedCharacterCue, synchroniseSceneMetadata } from "../lib/screenplay-production";
 import {
@@ -44,6 +43,8 @@ import { ShotListView } from "./ShotListView";
 import { ProductionReportView } from "./ProductionReportView";
 import { ContactsView } from "./ContactsView";
 import { BudgetView } from "./BudgetView";
+import { StoryWallView } from "./StoryWallView";
+import { isNote, noteAsBeat } from "../lib/story-wall";
 import { budgetCsv, topSheet } from "../lib/budget";
 import { contactsCsv } from "../lib/contacts";
 import { shotListCsv } from "../lib/shots";
@@ -100,12 +101,12 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "beats" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget">("script");
+  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall">("script");
   // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
   const [showTags, setShowTags] = useState(true);
   const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);
   const [split, setSplit] = useState<"none" | "vertical" | "horizontal">("none");
-  const [splitPane, setSplitPane] = useState<"cards" | "beats">("cards");
+  const [splitPane, setSplitPane] = useState<"cards" | "storywall">("cards");
   const [showNavigator, setShowNavigator] = useState(false);
   const [showProperties, setShowProperties] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -236,7 +237,6 @@ export function Editor(props: EditorProps) {
     commitDocument(moved, view === "script" ? { index, cursor: 0 } : undefined);
   };
   const updateScene = (sceneId: string, patch: Partial<ProjectData["scenes"][number]>) => commitData({ ...projectData, scenes: projectData.scenes.map((scene) => scene.sceneId === sceneId ? { ...scene, ...patch } : scene) });
-  const updateBeats = (beats: Beat[]) => commitDocument(document, undefined, false, { ...projectData, beats });
   const sceneRangeOf = (index: number): [number, number] => {
     let start = index; while (start > 0 && document.elements[start].type !== "scene-heading") start--;
     if (document.elements[start]?.type !== "scene-heading") start = 0;
@@ -509,6 +509,18 @@ export function Editor(props: EditorProps) {
     const csv = "\ufeff" + budgetCsv(topSheet(buildBoard(sheets, projectData.schedule), projectData.schedule, breakdownItems(projectData)));
     try { const path = await saveFileAs(`${safeTitle} - Budget.csv`, csv, "CSV spreadsheet", ["csv"]); if (path) setNotice(`Budget saved to ${path}`); }
     catch (error) { setNotice(`Couldn't save the budget: ${error instanceof Error ? error.message : String(error)}`); }
+  };
+  /** A scene's first action line, as written (Story Wall cards made from the script use it when there's no summary). */
+  const firstActionOf = (row: { elementIndex: number; endIndex: number }) => {
+    const element = document.elements.slice(row.elementIndex + 1, row.endIndex).find((item) => item.type === "action" && visibleText(item.text).trim());
+    return element ? visibleText(element.text).trim() : "";
+  };
+  /** Story Wall sticky notes in wall order, as beats for Document → Send to Script. */
+  const wallNotes = useMemo(() => (projectData.storyWall?.cards ?? []).filter(isNote).filter((card) => card.description.trim()).map(noteAsBeat), [projectData.storyWall]);
+  const saveStoryWallText = async (name: string, text: string, kind: "md" | "json") => {
+    const safe = name.replace(/[<>:"/\\|?*]/gu, "");
+    try { const path = await saveFileAs(safe, kind === "json" ? text : "\ufeff" + text, kind === "json" ? "Story Wall backup" : "Markdown document", [kind]); if (path) setNotice(`Saved ${path}`); }
+    catch (error) { setNotice(`Couldn't save: ${error instanceof Error ? error.message : String(error)}`); }
   };
   const clearSchedule = (clear: () => void) => setConfirm({ title: "Clear Schedule", message: "Take every scene off its shoot day and remove the shoot days? The board's Undo button brings them back.", confirmLabel: "Clear", danger: true, onConfirm: clear });
   // AI tag suggestions (the key stays on this device; see lib/ai-breakdown.ts).
@@ -821,7 +833,7 @@ export function Editor(props: EditorProps) {
       { id: "view.page", label: "Page", checked: pageView, run: () => setViewMode("page") }, "separator",
       { id: "view.script", label: "Script", checked: view === "script", run: () => setView("script") },
       { id: "view.cards", label: "Index Cards", checked: view === "cards", run: () => setView("cards") },
-      { id: "view.beats", label: "Beat Board", checked: view === "beats", run: () => setView("beats") },
+      { id: "view.storywall", label: "Story Wall", checked: view === "storywall", run: () => setView("storywall") },
       { id: "view.breakdown", label: "Breakdown", checked: view === "breakdown", run: () => setView("breakdown") },
       { id: "view.stripboard", label: "Stripboard", checked: view === "stripboard", run: () => setView("stripboard") },
       { id: "view.callsheet", label: "Call Sheet", checked: view === "callsheet", run: () => setView("callsheet") },
@@ -864,7 +876,7 @@ export function Editor(props: EditorProps) {
       { id: "doc.insertNote", label: "Insert ScriptNote", shortcut: "Ctrl+J", run: insertNote },
       { id: "doc.insertLabel", label: "Insert Label…", run: insertLabel },
       { id: "doc.insertScene", label: "Insert New Scene", shortcut: "Ctrl+Shift+I", run: insertNewScene },
-      { id: "doc.sendToScript", label: "Send to Script", shortcut: "Ctrl+Shift+C", run: () => setDialog("sendToScript"), disabled: !projectData.beats.length },
+      { id: "doc.sendToScript", label: "Send to Script", shortcut: "Ctrl+Shift+C", run: () => setDialog("sendToScript"), disabled: !wallNotes.length },
     ] },
     { id: "tools", label: "Tools", items: [
       { id: "tools.spelling", label: "Spelling…", shortcut: "Ctrl+D", run: () => setDialog("spelling") },
@@ -931,7 +943,7 @@ export function Editor(props: EditorProps) {
       { id: "window.noSplit", label: "Remove Split", run: () => setSplit("none"), disabled: split === "none" },
       { id: "window.splitShows", label: "Split Shows", submenu: [
         { id: "window.split.cards", label: "Index Cards", checked: splitPane === "cards", run: () => { setSplitPane("cards"); if (split === "none") setSplit("vertical"); } },
-        { id: "window.split.beats", label: "Beat Board", checked: splitPane === "beats", run: () => { setSplitPane("beats"); if (split === "none") setSplit("vertical"); } },
+        { id: "window.split.storywall", label: "Story Wall", checked: splitPane === "storywall", run: () => { setSplitPane("storywall"); if (split === "none") setSplit("vertical"); } },
       ] }, "separator",
       { id: "window.current", label: `1 ${project.manifest.title}`, checked: true, run: () => focusElement(activeIndex) },
     ] },
@@ -1055,7 +1067,9 @@ export function Editor(props: EditorProps) {
       </div>)}
     </div>
   </div>;
-  const secondPane = splitPane === "cards" ? <IndexCards rows={sceneRows} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/> : <BeatBoard beats={projectData.beats} scenes={sceneRows} onChange={updateBeats} onCreateScene={(beat) => insertScenesFromBeats([beat])} onJump={jumpToScene}/>;
+  const storyWall = <StoryWallView wall={projectData.storyWall} rows={sceneRows} sceneText={firstActionOf} beats={projectData.beats} title={project.manifest.title} readOnly={project.readOnly}
+    onChange={(storyWall) => commitData({ ...projectData, storyWall })} onJump={(index) => focusElement(index)} onNotice={(text) => setNotice(text, 4000)} onSaveText={saveStoryWallText}/>;
+  const secondPane = splitPane === "cards" ? <IndexCards rows={sceneRows} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/> : storyWall;
   const showChrome = !focusMode;
   const rangeForTools = selection ?? [activeIndex, activeIndex] as [number, number];
 
@@ -1092,7 +1106,7 @@ export function Editor(props: EditorProps) {
         {view === "contacts" && <ContactsView sheets={breakdownSheets} schedule={projectData.schedule} readOnly={project.readOnly} onChange={(schedule) => commitData({ ...projectData, schedule })} onExport={() => void exportContacts()}/>}
         {view === "budget" && <BudgetView sheets={breakdownSheets} title={project.manifest.title} onNotice={(text) => setNotice(text, 3500)} schedule={projectData.schedule} items={breakdownItems(projectData)} readOnly={project.readOnly} onExport={() => void exportBudget()}
           onChange={(schedule, items) => commitData({ ...projectData, schedule, breakdown: { ...projectData.breakdown, items } })}/>}
-        {view === "beats" && <BeatBoard beats={projectData.beats} scenes={sceneRows} onChange={updateBeats} onCreateScene={(beat) => insertScenesFromBeats([beat])} onJump={jumpToScene}/>}
+        {view === "storywall" && storyWall}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}
       </main>
       {showChrome && showProperties && !collabPanel && <ScenePropertiesPanel row={activeSceneRow} meta={activeSceneMeta} onChange={(patch) => activeSceneMeta && updateScene(activeSceneMeta.sceneId, patch)} onClose={() => setShowProperties(false)}/>}
@@ -1126,7 +1140,7 @@ export function Editor(props: EditorProps) {
     {dialog === "macros" && <MacrosDialog macros={projectData.macros ?? []} onSave={(macros) => { commitData({ ...projectData, macros }); setDialog(null); }} onClose={() => setDialog(null)}/>}
     {dialog === "bookmarks" && <BookmarksDialog bookmarks={projectData.bookmarks ?? []} elements={document.elements.map((element) => element.metadata?.bookmark ? { ...element, id: element.metadata.bookmark } : element)} onGo={(bookmark) => { setDialog(null); goToBookmark(bookmark.id); }} onSave={(bookmarks) => { commitDocument({ ...document, elements: document.elements.map((element) => element.metadata?.bookmark && !bookmarks.some((b) => b.id === element.metadata?.bookmark) ? { ...element, metadata: { ...element.metadata, bookmark: undefined } } : element) }, undefined, true, { ...projectData, bookmarks }); setDialog(null); }} onClose={() => setDialog(null)}/>}
     {dialog === "scriptNotes" && <ScriptNotesDialog elements={document.elements} onGo={(index) => { setDialog(null); focusElement(index); }} onDelete={(index) => commitElements(document.elements.filter((_, i) => i !== index))} onClose={() => setDialog(null)}/>}
-    {dialog === "sendToScript" && <SendToScriptDialog beats={projectData.beats} onSend={(beats) => { setDialog(null); insertScenesFromBeats(beats); }} onClose={() => setDialog(null)}/>}
+    {dialog === "sendToScript" && <SendToScriptDialog beats={wallNotes} onSend={(beats) => { setDialog(null); insertScenesFromBeats(beats); }} onClose={() => setDialog(null)}/>}
     {dialog === "spelling" && <SpellingDialog elements={document.elements} customWords={projectData.customWords ?? []} knownNames={knownCharacters.flatMap((name) => name.split(/\s+/u))}
       onSelect={(miss) => focusElement(miss.index, miss.start, miss.end)}
       onReplace={(miss, replacement, all) => { if (all) { const result = replaceAll(document.elements, { query: miss.word, matchCase: true, wholeWord: true }, replacement); commitElements(result.elements); } else commitElements(replaceMatch(document.elements, miss, replacement)); }}

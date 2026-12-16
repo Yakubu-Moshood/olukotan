@@ -116,7 +116,7 @@ export interface Beat {
   title: string;
   body?: string;
   colour?: string;
-  /** Position on the Beat Board canvas, in board pixels. */
+  /** Position on the old Beat Board canvas, in board pixels. Beats now appear on the Story Wall as sticky notes; this list is kept unchanged. */
   x: number;
   y: number;
   /** Scenes this beat is linked to. */
@@ -189,6 +189,8 @@ export interface ProjectData {
   schedule?: Schedule;
   /** Shot list and storyboard frames, per scene. */
   shots?: Shot[];
+  /** Story Wall: character-led scene cards arranged into episodes or acts (see src/lib/story-wall.ts). */
+  storyWall?: StoryWall;
   productionSnapshots: { createdAt: string; reason: string; screenplay: string }[];
 }
 
@@ -202,6 +204,47 @@ export const defaultScreenplaySettings = (): ScreenplaySettings => ({
   pagination: { pageSize: "A4", viewMode: "page", sceneHeadingSpacing: 2 },
   exportDefaults: { format: "pdf", includeTitlePage: true, includeSceneNumbers: true, includePageNumbers: true, includeScriptNotes: false, includeRevisionMarks: false, includeOmittedScenes: false },
 });
+
+export type StoryCardStatus = "Draft" | "In review" | "Approved" | "Needs review";
+export interface StoryWallCharacter {
+  id: string; name: string;
+  /** Visible card prefix (MARA → MARA-01). Never changes a card's existing reference. */
+  prefix: string; color: string; hierarchy: string;
+  /** The character's own story movements, in chronological order. */
+  movements: string[];
+}
+export interface StoryWallContainer { id: string; name: string; kind: "episode" | "act" | "sequence" }
+/** A source card: what happens. Where it sits on the wall is a separate placement. */
+export interface StoryWallCard {
+  id: string;
+  /** "note" is a plain sticky note (free text and a colour; no character, reference or chronology). Default "scene". */
+  kind?: "scene" | "note";
+  /** Sticky-note colour. */
+  colour?: string;
+  /** Visible, stable reference (MARA-03). Kept when the owner changes. */
+  ref: string;
+  shortTitle: string; description: string;
+  /** Owning character ("" when the card has none yet). */
+  ownerId: string; participants: string[];
+  movement: string;
+  /** Position in the story's own chronology (independent of presentation order). */
+  chronology: number;
+  status: StoryCardStatus; heading?: string; notes?: string;
+  /** Where the card came from; imported text is kept exactly as written. */
+  source?: { mode: "manual" | "B" | "script" | "beat"; filename?: string; importedAt?: string; sceneId?: string; beatId?: string; sceneIds?: string[] };
+  /** For a shared scene: the ids of the source cards it combines (both are kept). */
+  sharedFrom?: string[];
+}
+/** Placements in presentation order. A card with no placement is unassigned. */
+export interface StoryWallArrangement { id: string; name: string; placements: { cardId: string; containerId: string }[] }
+export interface StoryWall {
+  schemaVersion: 1;
+  format: string; runtimeTarget?: string; logline?: string;
+  characters: StoryWallCharacter[]; containers: StoryWallContainer[]; cards: StoryWallCard[];
+  arrangements: StoryWallArrangement[]; activeArrangementId: string;
+  /** Highest reference number used per prefix, so a deleted card's reference is never given to another card. */
+  refCounters?: Record<string, number>;
+}
 
 /** One planned shot. Its label (12A, 12B…) comes from the scene number and its place in the scene. */
 export interface Shot {
@@ -278,6 +321,7 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     ...(value?.breakdown && Array.isArray(value.breakdown.items) ? { breakdown: value.breakdown } : {}),
     ...(value?.schedule && Array.isArray(value.schedule.days) ? { schedule: value.schedule } : {}),
     ...(Array.isArray(value?.shots) ? { shots: value.shots } : {}),
+    ...(value?.storyWall && Array.isArray(value.storyWall.cards) && Array.isArray(value.storyWall.arrangements) ? { storyWall: value.storyWall } : {}),
     ...(["elementStyles", "font", "headerFooter", "moresContinueds", "smartType", "macros", "bookmarks", "voices", "customWords", "pageLayout"] as const)
       .reduce((out, key) => (value && value[key] !== undefined ? { ...out, [key]: value[key] } : out), {} as Partial<ProjectData>),
     productionSnapshots: Array.isArray(value?.productionSnapshots) ? value.productionSnapshots : [],
