@@ -4,6 +4,7 @@ import { Editor } from "./components/Editor";
 import { Home } from "./components/Home";
 import { ImportDialog } from "./components/ImportDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { HelpDialog } from "./components/dialogs/FileDialogs";
 import { googleDrive } from "./google-drive";
 import { appVersion, openExternal, platform } from "./platform";
 import { checkForUpdate, type UpdateInfo } from "./lib/updates";
@@ -21,6 +22,7 @@ export default function App() {
   /** Where the next project opens: the script (default) or its Story Wall. */
   const [startView, setStartView] = useState<"script" | "storywall">("script");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [template, setTemplate] = useState<Stationery | null>(null);
   const [joinCode, setJoinCode] = useState<string | undefined>(undefined);
@@ -183,8 +185,9 @@ export default function App() {
 
   const webMode = platform.kind === "web";
   return <><Home recents={recents} onCreate={() => { setStartView("script"); setCreateOpen(true); }} onCreateStory={() => { setStartView("storywall"); setCreateOpen(true); }} onImport={() => setImportOpen(true)} onOpen={() => void openFolder()} onOpenRecent={(path) => void openRecent(path)} onOpenStoryWall={(path) => void openRecent(path, "storywall")}
-    onRemove={(id) => void platform.removeRecent(id).then(refresh)} onPin={(item) => void platform.pinRecent(item.projectId, !item.pinned).then(refresh)} onReveal={(path) => void platform.reveal(path)} onSettings={() => setSettingsOpen(true)} webMode={webMode}
+    onRemove={(id) => void platform.removeRecent(id).then(refresh)} onPin={(item) => void platform.pinRecent(item.projectId, !item.pinned).then(refresh)} onReveal={(path) => void platform.reveal(path)} onSettings={() => setSettingsOpen(true)} onHelp={() => setHelpOpen(true)} webMode={webMode}
     drive={{ configured: settings.driveSyncEnabled && Boolean(settings.googleClientId), connected: driveConnected, busy: driveBusy, message: driveMessage, onConnect: () => void syncDrive(), onSync: () => void syncDrive() }} />
+    {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)}/>}
     {createOpen && <CreateProjectDialog onClose={() => { setCreateOpen(false); setTemplate(null); }} onCreated={(value) => void applyTemplate(value)} defaultAuthor={settings.defaultAuthor} defaultFolder={settings.defaultProjectFolder || (webMode ? "This device" : "")} webMode={webMode}/>} 
     {importOpen && <ImportDialog onClose={() => setImportOpen(false)} defaultAuthor={settings.defaultAuthor} defaultFolder={settings.defaultProjectFolder || (webMode ? "This device" : "")} onImported={(value) => { setImportOpen(false); enterProject(value); void refresh(); }}/>}
     {settingsOpen && <SettingsDialog initial={settings} onClose={() => setSettingsOpen(false)} webMode={webMode} onSave={async (value) => { await platform.saveSettings(value); setSettings(value); setSettingsOpen(false); }}/>}{updateToast}</>;
