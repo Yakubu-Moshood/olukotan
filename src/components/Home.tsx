@@ -4,7 +4,9 @@ import { CloudSyncPanel } from "./CloudSyncPanel";
 
 const labels: Record<string,string> = { local: "Local folder", "google-drive": "Google Drive", onedrive: "OneDrive", dropbox: "Dropbox", external: "External drive", unknown: "Unknown location" };
 
-export function Home({ recents, onCreate, onCreateStory, onImport, onOpen, onOpenRecent, onOpenStoryWall, onRemove, onPin, onReveal, onSettings, webMode, drive }: {
+export function Home({ recents, onCreate, onCreateStory, onImport, onOpen, onOpenRecent, onOpenStoryWall, onRemove, onPin, onReveal, onSettings, onHelp, webMode, drive }: {
+  /** Opens the Help guide (the same one as Help → Olukotan Help inside a project). */
+  onHelp?(): void;
   recents: RecentProject[]; onCreate(): void; onImport(): void; onOpen(): void; onOpenRecent(path: string): void;
   /** New project that opens on its Story Wall; open a recent project on its Story Wall. */
   onCreateStory?(): void; onOpenStoryWall?(path: string): void;
@@ -20,7 +22,7 @@ export function Home({ recents, onCreate, onCreateStory, onImport, onOpen, onOpe
       {onCreateStory && <button className="quick-card" onClick={onCreateStory}><LayoutDashboard/><span><strong>Start on the Story Wall</strong><small>Develop the story in scene cards before writing the script</small></span></button>}
       <button className="quick-card" onClick={onImport}><Import/><span><strong>Import a screenplay</strong><small>Final Draft, Word, PDF or Fountain</small></span></button>
       <button className="quick-card" disabled><RotateCcw/><span><strong>Recover unsaved work</strong><small>Recovery is offered when a project opens</small></span></button>
-      <button className="quick-card" disabled><HelpCircle/><span><strong>Help and guides</strong><small>Read the included documentation</small></span></button>
+      <button className="quick-card" disabled={!onHelp} onClick={onHelp}><HelpCircle/><span><strong>Help and guides</strong><small>Read the included documentation</small></span></button>
     </section>
     {webMode && <CloudSyncPanel {...drive} onSettings={onSettings}/>} 
     <section className="recent-section"><div className="section-title"><div><p className="eyebrow">Continue writing</p><h2>Recent projects</h2></div><Clock3 size={21}/></div>
