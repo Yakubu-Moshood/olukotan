@@ -1,11 +1,13 @@
 import { useRef } from "react";
-import { BookOpen, CircleHelp, IndentIncrease, Info, Clipboard, Columns2, Copy, FilePlus2, FileText, FolderOpen, LayoutList, PanelLeft, PanelRight, Printer, Redo2, Rows2, Save, Scissors, SpellCheck, Undo2 } from "lucide-react";
+import { BookOpen, CircleHelp, House, IndentIncrease, Info, Clipboard, Columns2, Copy, FilePlus2, FileText, FolderOpen, LayoutList, PanelLeft, PanelRight, Printer, Redo2, Rows2, Save, Scissors, SpellCheck, Undo2 } from "lucide-react";
 import { ELEMENT_LABELS, type ScreenplayElementType } from "../lib/screenplay-elements";
 
 export const SELECTABLE_TYPES: ScreenplayElementType[] = ["scene-heading", "action", "character", "parenthetical", "dialogue", "transition", "shot", "general"];
 export const ZOOMS = [50, 75, 90, 100, 110, 125, 150, 175, 200];
 
 export interface ToolbarActions {
+  /** Back to Olukotan's start page (asks to save unsaved changes first). */
+  home?(): void;
   newScript(): void; open(): void; save(): void; print(): void; spelling(): void; cut(): void; copy(): void; paste(): void;
   undo(): void; redo(): void; format(style: "bold" | "italic" | "underline"): void; setType(type: ScreenplayElementType): void; setZoom(zoom: number): void;
   normalView(): void; pageView(): void; info(): void; help(): void; splitVertical(): void; splitHorizontal(): void; toggleNavigator(): void; toggleProperties(): void; cards(): void;
@@ -25,6 +27,7 @@ export function Toolbar({ actions, hidden, activeType, zoom, canUndo, canRedo, c
     // Phone: the tools a writer needs while typing, sized for fingers. Everything else is in the menus.
     const none: string[] = [];
     return <div className="toolbar phone-toolbar" role="toolbar" aria-label="Toolbar">
+      {actions.home && <Tool id="home" label="Home" hidden={none} onClick={actions.home}><House size={20}/></Tool>}
       <Tool id="navigator" label="Scenes" hidden={none} active={navigator} onClick={actions.toggleNavigator}><PanelLeft size={20}/></Tool>
       {elementSelect}
       <Tool id="tab" label="Tab (next element type)" hidden={none} onClick={() => actions.tab?.()}><IndentIncrease size={20}/></Tool>
@@ -37,6 +40,7 @@ export function Toolbar({ actions, hidden, activeType, zoom, canUndo, canRedo, c
   }
   const group = (ids: string[], content: React.ReactNode) => ids.every((id) => hidden.includes(id)) ? null : <div className="tool-group">{content}</div>;
   return <div className="toolbar" role="toolbar" aria-label="Toolbar">
+    {actions.home && <div className="tool-group"><button className="tool tool-home" aria-label="Home" title="Back to the start page (asks to save first)" onMouseDown={(event) => event.preventDefault()} onClick={actions.home}><House size={17}/><span>Home</span></button></div>}
     {group(["new", "open", "save"], <>
       <Tool id="new" label="New (Ctrl+N)" tint="green" hidden={hidden} onClick={actions.newScript}><FilePlus2 size={17}/></Tool>
       <Tool id="open" label="Open (Ctrl+O)" tint="amber" hidden={hidden} onClick={actions.open}><FolderOpen size={17}/></Tool>

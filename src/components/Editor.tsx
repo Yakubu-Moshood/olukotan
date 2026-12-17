@@ -76,7 +76,9 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Mat
 
 export interface EditorProps {
   project: ProjectPayload; content: string; dirty: boolean; saving: boolean; message: string;
-  onChange(value: string): void; onProjectDataChange(value: ProjectData): void; onSave(): void; onHome(): void; onReveal(): void;
+  onChange(value: string): void; onProjectDataChange(value: ProjectData): void; onSave(): void | Promise<boolean | void>;
+  /** Back to the start page. `decided` means the writer already chose to save or leave (no second question). */
+  onHome(decided?: boolean): void; onReveal(): void;
   onExported(entry: { format: ExportFormat; path: string; exportedAt: string }): void;
   settings?: AppSettings; onSettingsChange?(settings: AppSettings): Promise<void> | void; recents?: RecentProject[];
   /** The view the project opens in (the home screen can open a project straight on its Story Wall). */
@@ -754,7 +756,9 @@ export function Editor(props: EditorProps) {
   };
   const revert = () => setConfirm({ title: "Revert", message: "Discard all changes since you last saved and reload the saved script?", confirmLabel: "Revert", danger: true, onConfirm: () => props.onRevert?.() });
   const exit = async () => { if (!(await closeAppWindow().catch(() => false))) (props.onExit ?? onHome)(); };
-  const leaveWith = (action: () => void) => { if (!dirty) { action(); return; } setConfirm({ title: "Unsaved changes", message: "Save your changes before leaving this script? (Your recovery copy stays available either way.)", confirmLabel: "Save and continue", onConfirm: () => { onSave(); window.setTimeout(action, 200); } }); };
+  // Asks to save unsaved changes, then waits for the save to finish before leaving (so nothing asks a second time).
+  const leaveWith = (action: () => void) => { if (!dirty) { action(); return; } setConfirm({ title: "Unsaved changes", message: "Save your changes before leaving this script? (Your recovery copy stays available either way.)", confirmLabel: "Save and continue", onConfirm: () => { void Promise.resolve(onSave()).then((saved) => { if (saved !== false) action(); }, () => undefined); } }); };
+  const goHome = () => onHome(true);
 
   // ---- View ----
   const setViewMode = (mode: "page" | "continuous") => commitDocument(document, undefined, false, withSettings({ pagination: { ...projectData.screenplaySettings.pagination, viewMode: mode } }));
@@ -805,7 +809,7 @@ export function Editor(props: EditorProps) {
       { id: "file.new", label: "New", shortcut: "Ctrl+N", run: () => leaveWith(() => props.onNew?.()), disabled: !props.onNew },
       { id: "file.stationery", label: "New from Stationery…", shortcut: "Ctrl+Shift+N", run: () => setDialog("stationery"), disabled: !props.onNewFromTemplate },
       { id: "file.open", label: "Open…", shortcut: "Ctrl+O", run: () => leaveWith(() => props.onOpen?.()), disabled: !props.onOpen },
-      { id: "file.close", label: "Close", run: () => leaveWith(onHome) }, "separator",
+      { id: "file.close", label: "Close (back to Home)", run: () => leaveWith(goHome) }, "separator",
       { id: "file.save", label: "Save", shortcut: "Ctrl+S", run: onSave, disabled: !dirty || saving || project.readOnly },
       { id: "file.saveAs", label: "Save As…", run: () => setDialog("saveAs"), disabled: !props.onSaveAs },
       { id: "file.pdf", label: "Save As PDF…", run: () => void saveAsPdf() },
@@ -1086,7 +1090,7 @@ export function Editor(props: EditorProps) {
     </header>
     {showChrome && toolbarPrefs.showToolbar && <Toolbar phone={phone} hidden={toolbarPrefs.hidden} activeType={active?.type ?? "action"} zoom={zoom} canUndo={!!history.current.past.length} canRedo={!!history.current.future.length} canSave={dirty && !saving && !project.readOnly}
       view={pageView ? "page" : "normal"} split={split} navigator={showNavigator} properties={showProperties}
-      actions={{ newScript: () => leaveWith(() => props.onNew?.()), open: () => leaveWith(() => props.onOpen?.()), save: onSave, print: () => void print(), spelling: () => setDialog("spelling"),
+      actions={{ home: () => leaveWith(goHome), newScript: () => leaveWith(() => props.onNew?.()), open: () => leaveWith(() => props.onOpen?.()), save: onSave, print: () => void print(), spelling: () => setDialog("spelling"),
         cut: () => void clipboardAction("cut"), copy: () => void clipboardAction("copy"), paste: () => void clipboardAction("paste"), undo, redo, format: toggleFormat, setType: (type) => changeType(type), setZoom,
         normalView: () => { setSplit("none"); setViewMode("continuous"); }, pageView: () => { setSplit("none"); setViewMode("page"); }, splitVertical: () => setSplit(split === "vertical" ? "none" : "vertical"), splitHorizontal: () => setSplit(split === "horizontal" ? "none" : "horizontal"),
         info: () => { setReportTab("Summary"); setDialog("reports"); }, help: () => setDialog("help"), toggleNavigator: () => setShowNavigator(!showNavigator), tab: () => commitResult(applyTab(document.elements, activeIndex, false)), toggleProperties: () => setShowProperties(!showProperties), cards: () => setView(view === "cards" ? "script" : "cards") }}/>}

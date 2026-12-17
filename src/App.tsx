@@ -90,8 +90,9 @@ export default function App() {
     void appVersion().then((version) => version ? checkForUpdate(version) : null).then(setUpdate).catch(() => undefined);
   }, []);
 
-  const save = useCallback(async () => {
-    if (!project || !dirty || project.readOnly) return;
+  /** Saves the open project. Resolves true when saved (or nothing needed saving), false when the save failed. */
+  const save = useCallback(async (): Promise<boolean> => {
+    if (!project || !dirty || project.readOnly) return true;
     setSaving(true); setMessage("");
     try {
       const modifiedAt = await platform.save(project.projectPath, contentRef.current, project.modifiedAt, projectDataRef.current);
@@ -104,7 +105,8 @@ export default function App() {
         catch (reason) { setMessage("Saved offline · Drive sync needs attention"); window.alert(errorText(reason)); }
       }
       void refresh();
-    } catch (reason) { setMessage("Save stopped"); window.alert(errorText(reason)); }
+      return true;
+    } catch (reason) { setMessage("Save stopped"); window.alert(errorText(reason)); return false; }
     finally { setSaving(false); }
   }, [project, dirty, refresh, settings.driveSyncEnabled, settings.googleClientId]);
 
@@ -164,7 +166,7 @@ export default function App() {
     {!updateStatus && <><button className="primary" onClick={() => {
       // Inside a project, save first: installing restarts the app.
       const go = () => void updateNow(update, setUpdateStatus, { installUpdate, openExternal }).then((result) => { if (result === "downloaded") window.setTimeout(() => { setUpdate(null); setUpdateStatus(""); }, 6000); });
-      if (project && dirty) { void save().then(go); } else go();
+      if (project && dirty) { void save().then((saved) => { if (saved) go(); }); } else go();
     }}>Update now</button>
     <button className="secondary" onClick={() => setUpdate(null)}>Later</button></>}
   </div>;
@@ -182,10 +184,10 @@ export default function App() {
       try { const folder = await pickFolder("Where should the shared script be kept?"); if (!folder) return; await createWith(`Shared script ${code}`, folder, "", migrateProjectData(), code); }
       catch (reason) { window.alert(errorText(reason)); }
     }} content={content} dirty={dirty} saving={saving} message={message}
-    onChange={(value) => { setContent(value); setDirty(true); setMessage(""); }} onSave={() => void save()}
+    onChange={(value) => { setContent(value); setDirty(true); setMessage(""); }} onSave={() => save()}
     onProjectDataChange={(value) => { projectDataRef.current = value; setProject((current) => current ? { ...current, projectData: value } : current); setDirty(true); setMessage(""); }}
     onExported={(entry) => { setProject((current) => current ? { ...current, manifest: { ...current.manifest, exportHistory: [...current.manifest.exportHistory, entry] } } : current); void platform.recordExport(project.projectPath, entry); setMessage(`Exported ${entry.format.toUpperCase()}`); }}
-    onHome={() => { if (!dirty || window.confirm("Leave the editor? Your recovery copy will remain available.")) { setProject(null); void refresh(); } }}
+    onHome={(decided) => { if (decided || !dirty || window.confirm("Leave the editor? Your recovery copy will remain available.")) { setProject(null); void refresh(); } }}
     onReveal={() => void platform.reveal(project.projectPath)} />{updateToast}</>;
 
   const webMode = platform.kind === "web";
