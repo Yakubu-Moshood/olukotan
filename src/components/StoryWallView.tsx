@@ -9,6 +9,7 @@ import {
   clearScenes, hasScenes, numberScenes, sceneLabel, sceneOf, setScene,
   placedCounts, resetAll, resetContainer,
   swapCards,
+  addNewCard,
 } from "../lib/story-wall";
 import type { Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
 import { Field, Modal } from "./dialogs/Modal";
@@ -241,7 +242,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     {readOnly && !demo && <div className="sw-demo" role="status">This project is read-only, so the wall can be viewed but not changed.</div>}
     <div className={`sw-body ${sidebar ? "" : "no-left"}`}>
       {sidebar && <aside className="sw-left" aria-label="Characters and filters">
-        {editable && <button className="sw-primary" onClick={() => { const made = addCard(wall, { ownerId: (view === "character" ? character?.id : wall.characters[0]?.id) ?? "" }); commit(made.wall); setSelected(made.card.id); }}><Plus size={15}/> New scene card</button>}
+        {editable && <button className="sw-primary" title="A new card at the top of Unassigned, numbered NCC-01, NCC-02 …" onClick={() => { const made = addNewCard(wall, (view === "character" ? character?.id : wall.characters[0]?.id) ?? ""); commit(made.wall); setSelected(made.card.id); }}><Plus size={15}/> New scene card</button>}
         {editable && <button className="sw-note-button" onClick={() => newNote()}><StickyNote size={15}/> New sticky note</button>}
         {editable && pendingBeats > 0 && <button className="sw-note-button" onClick={bringBeats}>Bring in {pendingBeats} Beat Board {pendingBeats === 1 ? "beat" : "beats"}</button>}
         <div className="sw-section"><div className="sw-label">Characters <span>{wall.characters.length}</span></div>

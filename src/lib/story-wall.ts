@@ -95,6 +95,23 @@ function countRef(counters: StoryWall["refCounters"], ref: string): Record<strin
   return { ...counters, [match[1]]: Math.max(counters?.[match[1]] ?? 0, Number(match[2])) };
 }
 
+/** Prefix for scene cards made by hand on the wall ("NCC-01": newly created card), separate from any character's numbering. */
+export const NEW_CARD_PREFIX = "NCC";
+/** The next NCC number. Like every reference, a number is never reused, even after its card is deleted. */
+export function nextNewCardRef(wall: StoryWall): string {
+  const pattern = new RegExp(`^${NEW_CARD_PREFIX}-(\\d+)$`, "u");
+  const highest = Math.max(wall.refCounters?.[NEW_CARD_PREFIX] ?? 0, ...wall.cards.map((card) => Number(card.ref.match(pattern)?.[1] ?? 0)));
+  return `${NEW_CARD_PREFIX}-${String(highest + 1).padStart(2, "0")}`;
+}
+/**
+ * A scene card made by hand: numbered NCC-01, NCC-02 … and put at the top of the pile (newest first), above imported cards.
+ * It still belongs to a character (for their timeline), which can be changed in Card details.
+ */
+export function addNewCard(wall: StoryWall, ownerId: string): { wall: StoryWall; card: StoryWallCard } {
+  const made = addCard(wall, { ownerId, ref: nextNewCardRef(wall) });
+  return { wall: { ...made.wall, cards: [made.card, ...made.wall.cards.filter((card) => card.id !== made.card.id)] }, card: made.card };
+}
+
 /** Edits a card. Its id and reference never change; a new owner's first movement is used if the old one isn't theirs. */
 export function updateCard(wall: StoryWall, id: string, patch: Partial<Omit<StoryWallCard, "id" | "ref">>): StoryWall {
   return { ...wall, cards: wall.cards.map((card) => {

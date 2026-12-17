@@ -75,6 +75,8 @@ chronology, breakdown and Markdown save, JSON export, save → reload → reopen
 
 - **Resets and swapping:** an episode's ⋯ menu → "Send all cards back to Unassigned" empties that episode only (sticky notes too; Undo restores). "Reset all…" in the arrangement bar empties every episode after a confirmation that shows the counts, with "Keep a copy of the arrangement as it is now" ticked by default (saved as "<name> (before reset <date>)"). Resets move placements only: cards, text, timelines and other arrangements are untouched; scene numbers go with the placements. Dropping a card on the middle of another placed card swaps them (top/bottom edge still inserts before/after; in the episode view, left/right edges); a swap within an episode keeps scene numbers with their cards, across episodes the moved cards lose them.
 
+- **Newly created cards (NCC):** "New scene card" numbers cards NCC-01, NCC-02 … (own counter, never reused) and puts them at the top of Unassigned, newest first, above imported cards. They still belong to a character (first character on the wall, or the one in Character story; changeable in Card details). Imported cards keep their character numbering; existing hand-made cards keep their refs.
+
 ## Pending
 
 - Rich episode/act workspace: markers, gap notes, minimap, bulk selection, placement conflict resolution.
