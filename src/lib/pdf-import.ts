@@ -67,6 +67,25 @@ export function itemsToLines(items: TextItem[], pageHeight: number, page: number
   return lines.sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
+/** Reads a PDF's text as positioned lines (all pages), with the same clear errors as screenplay import. */
+export async function readPdfLines(bytes: Uint8Array): Promise<{ lines: PositionedLine[]; pages: number }> {
+  const lib = await pdfjs();
+  let document;
+  try { document = await lib.getDocument({ data: bytes, useSystemFonts: false }).promise; }
+  catch (reason) {
+    if (/password/iu.test(String(reason))) throw new Error("This PDF is password-protected. Remove the password and try again. Nothing was imported.");
+    throw new Error("This PDF could not be read. It may be damaged. Nothing was imported.");
+  }
+  const lines: PositionedLine[] = [];
+  for (let number = 1; number <= document.numPages; number++) {
+    const page = await document.getPage(number);
+    const content = await page.getTextContent();
+    lines.push(...itemsToLines(content.items as TextItem[], page.getViewport({ scale: 1 }).height, number));
+  }
+  if (!lines.length) throw new Error("This PDF has no text layer — it looks like scanned images. Olukotan can't read scanned pages yet (that needs OCR). Nothing was imported.");
+  return { lines, pages: document.numPages };
+}
+
 export async function parsePdf(bytes: Uint8Array): Promise<LayoutImportResult & { titlePage?: string[] }> {
   const lib = await pdfjs();
   let document;

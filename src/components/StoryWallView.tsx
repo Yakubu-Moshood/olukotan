@@ -175,6 +175,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     if (importInput.current) importInput.current.value = "";
     try {
       const text = /\.docx$/iu.test(file.name) ? await docxPlainText(new Uint8Array(await file.arrayBuffer()))
+        : /\.pdf$/iu.test(file.name) ? await (await import("../lib/pdf-text")).pdfPlainText(new Uint8Array(await file.arrayBuffer()))
         : /\.(doc|pages|odt|rtf)$/iu.test(file.name) ? (() => { throw new Error("Save it as a Word .docx (or plain text) first, then import that."); })()
         : await file.text();
       if (!text.trim()) onNotice("That file has no text to import.");
@@ -291,7 +292,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
           {view === "wall" && <label className="sw-check"><input type="checkbox" checked={unassignedOnly} onChange={(event) => setUnassignedOnly(event.target.checked)}/> Unassigned only</label>}
         </div>
         {editable && <div className="sw-section sw-import"><div className="sw-label">Bring in scenes</div>
-          <p>Word (.docx), text or Markdown. Each scene becomes a card with its text exactly as written; you check the split before anything is added.</p>
+          <p>Word (.docx), PDF, text or Markdown. Each scene becomes a card with its text exactly as written; you check the split before anything is added.</p>
           <button className="secondary" onClick={() => importInput.current?.click()}><FileUp size={14}/> Import exact breakdown…</button>
           {!demo && <button className="secondary" disabled={!rows.length} onClick={fromScript}>Cards from script scenes</button>}
         </div>}
@@ -366,7 +367,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
       {card && !isNote(card) && <CardDetails key={card.id} wall={wall} card={card} rows={rows} editable={editable} onClose={() => setSelected(null)} onCommit={commit} onJump={onJump}
         onCombine={() => setDialog({ kind: "combine", card })} onDelete={() => setDialog({ kind: "delete", card })} onNote={(place) => newNote(place)}/>}
     </div>
-    <input ref={importInput} type="file" accept=".docx,.txt,.md,.markdown,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={(event) => void openImport(event.target.files?.[0])}/>
+    <input ref={importInput} type="file" accept=".docx,.pdf,.txt,.md,.markdown,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={(event) => void openImport(event.target.files?.[0])}/>
     <input ref={restoreInput} type="file" accept=".json,application/json" hidden onChange={(event) => openRestore(event.target.files?.[0])}/>
 
     {dialog?.kind === "character" && <CharacterDialog wall={wall} character={dialog.character} suggestions={scriptCharacters} onClose={() => setDialog(null)}
@@ -533,7 +534,9 @@ function CharacterStoryDialog({ character, aiSettings, onAiSettings, onClose, on
   const open = async (picked?: File) => {
     if (!picked) return;
     try {
-      const value = /\.docx$/iu.test(picked.name) ? await docxPlainText(new Uint8Array(await picked.arrayBuffer())) : await picked.text();
+      const value = /\.docx$/iu.test(picked.name) ? await docxPlainText(new Uint8Array(await picked.arrayBuffer()))
+        : /\.pdf$/iu.test(picked.name) ? await (await import("../lib/pdf-text")).pdfPlainText(new Uint8Array(await picked.arrayBuffer()))
+        : await picked.text();
       setText(value); setFilename(picked.name); setPieces(null);
     } catch (problem) { setError(`Couldn't read ${picked.name}: ${problem instanceof Error ? problem.message : String(problem)}`); }
     if (file.current) file.current.value = "";
@@ -554,9 +557,9 @@ function CharacterStoryDialog({ character, aiSettings, onAiSettings, onClose, on
         : <button className="secondary" onClick={onAiSettings} title="Add your Anthropic or OpenAI API key to break stories into beats with AI">Set up AI…</button>}</>}>
     {!pieces ? <>
       <p>Paste {character.name}'s story — backstory, arc, a character bible entry — or open a file. Then break it down: <b>by paragraph</b> keeps your words exactly; <b>story beats (AI)</b> has AI split it into beats in the order they happen, using your own Anthropic or OpenAI key (only this text is sent).</p>
-      <div className="sw-story-source"><button type="button" className="secondary" onClick={() => file.current?.click()}><FileUp size={14}/> Open a file (.docx, .txt, .md)…</button>{filename && <span>{filename}</span>}</div>
+      <div className="sw-story-source"><button type="button" className="secondary" onClick={() => file.current?.click()}><FileUp size={14}/> Open a file (Word, PDF, text)…</button>{filename && <span>{filename}</span>}</div>
       <textarea className="sw-story-text" aria-label={`${character.name}'s story`} rows={12} value={text} placeholder={`${character.name} grew up in…`} onChange={(event) => { setText(event.target.value); setPieces(null); }}/>
-      <input ref={file} type="file" accept=".docx,.txt,.md,.markdown,text/plain,text/markdown" hidden onChange={(event) => void open(event.target.files?.[0])}/>
+      <input ref={file} type="file" accept=".docx,.pdf,.txt,.md,.markdown,text/plain,text/markdown,application/pdf" hidden onChange={(event) => void open(event.target.files?.[0])}/>
       {error && <p className="bd-ai-error">{error}</p>}
     </> : <>
       <p><b>{pieces.length}</b> {pieces.length === 1 ? "piece" : "pieces"} {ai ? "from the AI (AI-written beats — check them)" : "from your text, kept exactly"}. Untick any you don't want.</p>
