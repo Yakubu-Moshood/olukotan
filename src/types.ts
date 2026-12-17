@@ -192,6 +192,8 @@ export interface ProjectData {
   /** Story Wall: character-led scene cards arranged into episodes or acts (see src/lib/story-wall.ts). */
   storyWall?: StoryWall;
   /** Profolio (Character Bible): the cast's character profiles, built before the Story Wall and the script. */
+  /** Story Idea: the first stage, before Profolio. The writer's idea in prose, however messy, plus an optional synopsis. */
+  idea?: StoryIdea;
   profolio?: Profolio;
   productionSnapshots: { createdAt: string; reason: string; screenplay: string }[];
 }
@@ -332,6 +334,7 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     ...(Array.isArray(value?.shots) ? { shots: value.shots } : {}),
     ...(value?.storyWall && Array.isArray(value.storyWall.cards) && Array.isArray(value.storyWall.arrangements) ? { storyWall: value.storyWall } : {}),
     ...(value?.profolio && Array.isArray(value.profolio.characters) ? { profolio: value.profolio } : {}),
+    ...(value?.idea && typeof value.idea.dump === "string" ? { idea: value.idea } : {}),
     ...(["elementStyles", "font", "headerFooter", "moresContinueds", "smartType", "macros", "bookmarks", "voices", "customWords", "pageLayout"] as const)
       .reduce((out, key) => (value && value[key] !== undefined ? { ...out, [key]: value[key] } : out), {} as Partial<ProjectData>),
     productionSnapshots: Array.isArray(value?.productionSnapshots) ? value.productionSnapshots : [],
@@ -424,3 +427,14 @@ export interface ProfolioCharacter extends ProfolioBible, ProfolioDepth {
   createdAt: string; updatedAt: string;
 }
 export interface Profolio { schemaVersion: 1; characters: ProfolioCharacter[] }
+
+/** Story Idea (the stage before Profolio). Everything is the writer's own text; the extras are optional. */
+export interface StoryIdea {
+  schemaVersion: 1;
+  /** Anything goes: half-thoughts, scenes, lines. Rich text markers like the Story Wall (**bold**, *italic*). */
+  dump: string;
+  /** The tidier telling, written by the writer when ready. */
+  synopsis: string;
+  workingTitle: string; logline: string; genre: string; setting: string; themes: string;
+  updatedAt: string;
+}

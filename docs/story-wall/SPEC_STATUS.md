@@ -10,7 +10,7 @@ the screen is `src/components/StoryWallView.tsx`. The original standalone protot
 
 ## Integrated and verified in Olukotan
 
-- **From the home screen**: "Start on the Story Wall" creates a project that opens on its wall (story first,
+- **From the home screen**: "Story Wall" (step 3 of "Start a story, step by step") creates a project that opens on its wall (story first,
   script later); each recent project has a "Story Wall" button that opens it straight on its wall.
 - **One wall per Olukotan project**, created from the Story Wall setup screen (format, episodes/acts, runtime,
   logline). Olukotan's home screen is the project dashboard; there is no second app shell or project list.

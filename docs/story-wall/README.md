@@ -1,6 +1,6 @@
 # Story Wall in Olukotan
 
-From the home screen, press **Start on the Story Wall** to begin a new story on the wall (no script needed), or the
+From the home screen, press **Story Wall** (step 3 under "Start a story, step by step") to begin a new story on the wall (no script needed), or the
 **Story Wall** button on any recent project to open it straight on its wall. Inside a project, use **View → Story Wall**.
 
 - **Set up**: choose the format (series, web series, feature, short, vertical series), the number of episodes or
