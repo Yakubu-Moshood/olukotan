@@ -170,3 +170,56 @@ export function importProfolioBackup(profolio: Profolio, json: unknown, filename
   });
   return { profolio: { ...profolio, characters: [...profolio.characters, ...added] }, added };
 }
+
+/**
+ * Questions that help a writer fill a field, shown under the "?" beside it. They prompt; the writer answers in their
+ * own words, if at all.
+ */
+export const FIELD_QUESTIONS: Partial<Record<keyof ProfolioBible | keyof ProfolioDepth, string[]>> = {
+  aliases: ["What do family call them at home? And people at work, or in the street?", "Is there a name they hate being called?"],
+  sex: ["Does it shape how others treat them in this world?"],
+  age: ["What were they doing ten years ago?", "Do they look or act their age?"],
+  physicalDescription: ["What is the first thing a stranger notices about them?", "What do they do to hide or show off how they look?", "How do they walk into a room?"],
+  religion: ["Do they practise, or only claim it when it suits them?", "When did they last pray, and what for?", "Did they choose this faith or inherit it?"],
+  relationshipStatus: ["Is this what they want, or what they have settled for?", "Who would they leave, or not leave, and why?"],
+  education: ["How far did they go, and what stopped them going further?", "What did life teach them that school couldn't?"],
+  occupation: ["Did they choose this work, or did it choose them?", "What would they do if money didn't matter?", "Are they good at it?"],
+  likes: ["What small thing makes their day better?", "What would they spend their last money on?"],
+  dislikes: ["What annoys them more than it should?", "Who or what do they avoid?"],
+  personality: ["How do they react when they're embarrassed? Angry? Scared?", "How do they treat someone who can do nothing for them?", "What would their best friend say about them? Their enemy?"],
+  hobbies: ["Where do they go when they want to be alone?", "What are they secretly good at?"],
+  goal: ["What do they want by the end of the story?", "What do they lose if they don't get it?", "Why do they want it now, and not last year?"],
+  obstacle: ["Who or what stands in the way?", "Is the problem outside them, inside them, or both?", "What will it cost them to get past it?"],
+  history: ["What happened before page one that still shapes them today?", "Who raised them, and how?", "What is the one memory they can't shake?"],
+  concept: ["If someone described them in one breath, what would they say?"],
+  need: ["What must they learn or accept to be whole?", "How is it different from what they want?"],
+  flaw: ["What do they do that hurts the people around them?", "Which strength turns into a weakness under pressure?"],
+  fear: ["What would they never admit to being afraid of?"],
+  secrets: ["What would ruin them if it came out?", "Who already knows?"],
+  wound: ["What happened to them that they never got over?", "How old were they?"],
+  arcStart: ["Who are they on page one?"],
+  arcEnd: ["Who are they on the last page, and what changed them?"],
+  pressure: ["What is squeezing them right now, as the story starts?"],
+  stakes: ["What do they lose if they fail? Who else loses?"],
+  wardrobe: ["What do they wear when they want to impress? When no one is looking?"],
+  mannerisms: ["What do they do with their hands when nervous?", "What habit gives them away?"],
+  voice: ["Do they talk a lot or a little?", "What language or slang do they switch to at home?", "Is there a phrase they say all the time?"],
+};
+
+/** The filled fields of a character, in profile order, for a printed sheet. */
+export function sheetFields(character: ProfolioCharacter): { section: string; items: { label: string; value: string }[] }[] {
+  const pick = (fields: FieldDef<keyof ProfolioBible | keyof ProfolioDepth>[]) => fields.map((field) => ({ label: field.label, value: character[field.key].trim() })).filter((item) => item.value);
+  return [
+    { section: "Character bible", items: pick(BIBLE_FIELDS.filter((field) => field.key !== "name" && field.key !== "aliases")) },
+    ...DEPTH_SECTIONS.map((section) => ({ section: section.title, items: pick(section.fields) })),
+  ].filter((group) => group.items.length);
+}
+
+/** One row per character for a casting breakdown: who they are, at a glance. */
+export function castingRows(profolio: Profolio): { name: string; role: string; sex: string; age: string; look: string; description: string }[] {
+  return castOrder(profolio).map((item) => ({
+    name: displayName(item), role: [item.importance, item.role.trim()].filter(Boolean).join(" · "), sex: item.sex.trim(), age: item.age.trim(),
+    look: item.physicalDescription.trim(),
+    description: [item.concept.trim(), item.occupation.trim() && `Occupation: ${item.occupation.trim()}`, item.personality.trim()].filter(Boolean).join(". ").replace(/\.\./gu, "."),
+  }));
+}

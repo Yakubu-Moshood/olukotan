@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, FileUp, ImagePlus, Plus, Search, Sparkles, Trash2, UsersRound, X } from "lucide-react";
+import { ChevronDown, HelpCircle, ImagePlus, Plus, Printer, Search, Sparkles, Trash2, UsersRound, X } from "lucide-react";
+import { printNode } from "../lib/print-node";
 import type { AiSettings } from "../lib/ai-breakdown";
 import { askAi } from "../lib/ai-breakdown";
 import {
   addCharacter, addRelationship, appendWord, bibleFilled, BIBLE_FIELDS, castOrder, deleteCharacter, DEPTH_SECTIONS, displayName, emptyProfolio,
-  importProfolioBackup, IMPORTANCE, MINOR_FIELDS, RELATIONSHIP_SUGGESTIONS, removeRelationship, ROLE_SUGGESTIONS, sectionFilled, TENSIONS,
+  castingRows, FIELD_QUESTIONS, IMPORTANCE, sheetFields, MINOR_FIELDS, RELATIONSHIP_SUGGESTIONS, removeRelationship, ROLE_SUGGESTIONS, sectionFilled, TENSIONS,
   updateCharacter, updateRelationship, type FieldDef, type WordKind,
 } from "../lib/profolio";
 import { findWordsOffline, parseWordReply, wordFinderPrompt, type WordOption } from "../lib/word-bank";
@@ -15,8 +16,8 @@ import { Modal } from "./dialogs/Modal";
  * Profolio (Character Bible): build the cast before the Story Wall and the script. The writer fills the profile; Profolio
  * only helps them find words (the word finder) and never writes the character for them.
  */
-export function ProfolioView({ profolio: saved, readOnly, aiSettings, onAiSettings, onChange, onNotice }: {
-  profolio?: Profolio; readOnly?: boolean; aiSettings?: AiSettings | null; onAiSettings?(): void;
+export function ProfolioView({ profolio: saved, title, readOnly, aiSettings, onAiSettings, onChange, onNotice }: {
+  profolio?: Profolio; title?: string; readOnly?: boolean; aiSettings?: AiSettings | null; onAiSettings?(): void;
   onChange(value: Profolio): void; onNotice(text: string): void;
 }) {
   const profolio = saved ?? emptyProfolio();
@@ -24,36 +25,36 @@ export function ProfolioView({ profolio: saved, readOnly, aiSettings, onAiSettin
   const [selected, setSelected] = useState<string | null>(() => cast[0]?.id ?? null);
   const [query, setQuery] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<ProfolioCharacter | null>(null);
-  const importInput = useRef<HTMLInputElement>(null);
+  const [printMenu, setPrintMenu] = useState(false);
+  const [printing, setPrinting] = useState<"one" | "cast" | "casting" | null>(null);
+  const printRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (printing && printRef.current) { printNode(printRef.current); setPrinting(null); } }, [printing]);
   const character = profolio.characters.find((item) => item.id === selected) ?? null;
   useEffect(() => { if (!character && cast[0]) setSelected(cast[0].id); }, [character, cast]);
   const editable = !readOnly;
 
   const create = (importance: ProfolioImportance = "Main") => { const made = addCharacter(profolio, importance); onChange(made.profolio); setSelected(made.character.id); };
-  const importBackup = async (file?: File) => {
-    if (importInput.current) importInput.current.value = "";
-    if (!file) return;
-    try {
-      const { profolio: next, added } = importProfolioBackup(profolio, JSON.parse(await file.text()), file.name);
-      onChange(next); if (added[0]) setSelected(added[0].id);
-      onNotice(`${added.length} ${added.length === 1 ? "character" : "characters"} imported from ${file.name}.`);
-    } catch (error) { onNotice(error instanceof SyntaxError ? `${file.name} isn't a Profolio backup (it isn't JSON).` : error instanceof Error ? error.message : String(error)); }
-  };
   const visible = cast.filter((item) => !query.trim() || `${item.name} ${item.aliases} ${item.role}`.toLowerCase().includes(query.trim().toLowerCase()));
 
   return <div className="profolio">
     <header className="pf-top">
       <div className="pf-brand"><UsersRound size={20}/><div><h2>Profolio <span>(Character Bible)</span></h2><em>Build your characters here</em></div></div>
       <span className="pf-spacer"/>
-      {editable && <button className="secondary" onClick={() => importInput.current?.click()} title="Bring in characters from a Profolio JSON backup"><FileUp size={15}/> Import from Profolio…</button>}
+      {profolio.characters.length > 0 && <div className="pf-print-menu">
+        <button className="secondary" aria-haspopup="menu" aria-expanded={printMenu} onClick={() => setPrintMenu(!printMenu)}><Printer size={15}/> Print / PDF</button>
+        {printMenu && <div className="pf-menu" role="menu" onMouseLeave={() => setPrintMenu(false)}>
+          {character && <button role="menuitem" onClick={() => { setPrintMenu(false); setPrinting("one"); }}><b>{displayName(character)}'s sheet</b><small>Their full profile on one page</small></button>}
+          <button role="menuitem" onClick={() => { setPrintMenu(false); setPrinting("cast"); }}><b>Whole cast</b><small>Every character's sheet, one per page</small></button>
+          <button role="menuitem" onClick={() => { setPrintMenu(false); setPrinting("casting"); }}><b>Casting breakdown</b><small>Name, role, sex, age, look and a short description</small></button>
+        </div>}
+      </div>}
       {editable && <button className="primary" onClick={() => create()}><Plus size={15}/> New character</button>}
-      <input ref={importInput} type="file" accept=".json,application/json" hidden onChange={(event) => void importBackup(event.target.files?.[0])}/>
     </header>
     {!profolio.characters.length ? <div className="pf-empty">
       <UsersRound size={40}/>
       <h3>Start your character bible</h3>
       <p>Before the Story Wall and the script, get to know your people: who they are, what they want and what stands in their way. Start with your main characters; minor ones need only a few lines.</p>
-      {editable && <div className="pf-empty-actions"><button className="primary" onClick={() => create("Main")}><Plus size={15}/> New character</button><button className="secondary" onClick={() => importInput.current?.click()}><FileUp size={15}/> Import from Profolio…</button></div>}
+      {editable && <div className="pf-empty-actions"><button className="primary" onClick={() => create("Main")}><Plus size={15}/> New character</button></div>}
     </div> : <div className="pf-body">
       <aside className="pf-cast" aria-label="Cast">
         <label className="pf-search"><Search size={14}/><input value={query} placeholder="Find a character" aria-label="Find a character" onChange={(event) => setQuery(event.target.value)}/></label>
@@ -70,6 +71,10 @@ export function ProfolioView({ profolio: saved, readOnly, aiSettings, onAiSettin
       {character && <Profile key={character.id} character={character} profolio={profolio} editable={editable} aiSettings={aiSettings ?? null} onAiSettings={onAiSettings}
         onChange={onChange} onSelect={setSelected} onDelete={() => setConfirmDelete(character)} onNotice={onNotice}/>}
     </div>}
+    <div className="pf-print-source" aria-hidden="true">{printing && <div ref={printRef} className="pf-print">
+      {printing === "casting" ? <CastingBreakdown profolio={profolio} title={title}/>
+        : (printing === "one" && character ? [character] : cast).map((item) => <CharacterSheet key={item.id} character={item} profolio={profolio} title={title}/>)}
+    </div>}</div>
     {confirmDelete && <Modal title={`Delete ${displayName(confirmDelete)}?`} eyebrow="Profolio" onClose={() => setConfirmDelete(null)} width={460}
       footer={<><button className="secondary" onClick={() => setConfirmDelete(null)}>Cancel</button><button className="primary danger" onClick={() => { onChange(deleteCharacter(profolio, confirmDelete.id)); setConfirmDelete(null); setSelected(null); onNotice(`${displayName(confirmDelete)} deleted.`); }}><Trash2 size={15}/> Delete</button></>}>
       <p>Their whole profile is removed, along with any relationships other characters have with them. This can't be undone, so if you might want them later, mark them <b>Minor</b> instead.</p>
@@ -152,10 +157,15 @@ function ProfileField<K extends string>({ field, value, editable, aiSettings, on
   field: FieldDef<K>; value: string; editable: boolean; aiSettings: AiSettings | null; onAiSettings?(): void; onChange(value: string): void;
 }) {
   const [finding, setFinding] = useState(false);
+  const [asking, setAsking] = useState(false);
   const id = `pf-${field.key}`;
+  const questions = FIELD_QUESTIONS[field.key as keyof typeof FIELD_QUESTIONS];
   return <div className={`pf-field ${field.long ? "long" : ""}`}>
     <div className="pf-label"><label htmlFor={id}>{field.label}</label>
+      {questions && <button className={`pf-ask ${asking ? "on" : ""}`} aria-label={`Questions to help with ${field.label}`} aria-expanded={asking} title="Questions to get you thinking" onClick={() => setAsking(!asking)}><HelpCircle size={14}/></button>}
+      <span className="pf-spacer"/>
       {field.words && editable && <button className={`pf-find ${finding ? "on" : ""}`} onClick={() => setFinding(!finding)} title="Describe what you mean and get words to choose from"><Sparkles size={13}/> Find a word</button>}</div>
+    {asking && questions && <ul className="pf-questions">{questions.map((question) => <li key={question}>{question}</li>)}</ul>}
     {field.long ? <AutoText id={id} value={value} placeholder={field.placeholder} disabled={!editable} onChange={onChange}/>
       : <input id={id} value={value} placeholder={field.placeholder} disabled={!editable} onChange={(event) => onChange(event.target.value)}/>}
     {finding && field.words && <WordFinder kind={field.words} field={field.label} aiSettings={aiSettings} onAiSettings={onAiSettings} onPick={(word) => onChange(appendWord(value, word))} onClose={() => setFinding(false)}/>}
@@ -220,4 +230,30 @@ async function shrinkImage(file: File): Promise<string> {
     canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL("image/jpeg", 0.85);
   } finally { URL.revokeObjectURL(url); }
+}
+
+/** A printable sheet for one character: only the fields the writer filled. */
+function CharacterSheet({ character, profolio, title }: { character: ProfolioCharacter; profolio: Profolio; title?: string }) {
+  const links = character.relationships.map((link) => ({ link, target: profolio.characters.find((item) => item.id === link.targetId) })).filter((item) => item.target);
+  return <article className="pf-sheet">
+    <header>
+      {character.picture && <img src={character.picture} alt=""/>}
+      <div><small>{[title, "Character bible"].filter(Boolean).join(" · ")}</small><h1>{displayName(character)}</h1>
+        {character.aliases.trim() && <p className="pf-sheet-aka">Also known as {character.aliases.trim()}</p>}
+        <p className="pf-sheet-role">{[character.importance, character.role.trim()].filter(Boolean).join(" · ")}</p></div>
+    </header>
+    {sheetFields(character).map((group) => <section key={group.section}><h2>{group.section}</h2><dl>{group.items.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></section>)}
+    {links.length > 0 && <section><h2>Relationships</h2><dl>{links.map(({ link, target }) => <div key={link.id}><dt>{displayName(target!)}</dt><dd>{[link.type.trim(), `${link.tension} tension`, link.notes.trim()].filter(Boolean).join(" · ")}</dd></div>)}</dl></section>}
+    {character.notes.trim() && <section><h2>Writer's notes</h2><p className="pf-sheet-notes">{character.notes.trim()}</p></section>}
+  </article>;
+}
+
+/** The cast at a glance, for producers and casting. */
+function CastingBreakdown({ profolio, title }: { profolio: Profolio; title?: string }) {
+  const rows = castingRows(profolio);
+  return <article className="pf-sheet pf-casting">
+    <header><div><small>{title || "Untitled"}</small><h1>Casting breakdown</h1><p className="pf-sheet-role">{rows.length} {rows.length === 1 ? "character" : "characters"}</p></div></header>
+    <table><thead><tr><th>Character</th><th>Role</th><th>Sex</th><th>Age</th><th>Look</th><th>Description</th></tr></thead>
+      <tbody>{rows.map((row) => <tr key={row.name}><td><b>{row.name}</b></td><td>{row.role}</td><td>{row.sex}</td><td>{row.age}</td><td>{row.look}</td><td>{row.description}</td></tr>)}</tbody></table>
+  </article>;
 }

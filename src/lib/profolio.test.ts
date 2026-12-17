@@ -58,3 +58,17 @@ describe("Word finder (built-in words)", () => {
     expect(() => parseWordReply("no json")).toThrow(/couldn't be read/u);
   });
 });
+
+describe("Profolio questions and print", () => {
+  it("has questions for every field but the name, and prints only what's filled", async () => {
+    const { BIBLE_FIELDS, DEPTH_SECTIONS, FIELD_QUESTIONS, castingRows, sheetFields, addCharacter, updateCharacter, emptyProfolio: empty } = await import("./profolio");
+    for (const field of [...BIBLE_FIELDS.filter((item) => item.key !== "name"), ...DEPTH_SECTIONS.flatMap((section) => section.fields)]) expect(FIELD_QUESTIONS[field.key]?.length, field.key).toBeGreaterThan(0);
+    const made = addCharacter(empty(), "Minor");
+    const profolio = updateCharacter(made.profolio, made.character.id, { name: "Mama Ngozi", age: "60s", personality: "Loud, generous", wardrobe: "Ankara wrappers" });
+    expect(sheetFields(profolio.characters[0])).toEqual([
+      { section: "Character bible", items: [{ label: "Age", value: "60s" }, { label: "Personality", value: "Loud, generous" }] },
+      { section: "Look and presence", items: [{ label: "Wardrobe", value: "Ankara wrappers" }] },
+    ]);
+    expect(castingRows(profolio)).toEqual([{ name: "Mama Ngozi", role: "Minor", sex: "", age: "60s", look: "", description: "Loud, generous" }]);
+  });
+});

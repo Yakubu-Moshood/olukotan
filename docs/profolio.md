@@ -21,7 +21,10 @@ Profolio is the character-bible stage of Olukotan. It comes after the synopsis a
   - With an AI key (AI Settings), it uses their own Anthropic or OpenAI key, and only the description is sent.
   - Without a key, or if the AI fails, it uses the built-in word list.
   - It suggests words only and never writes sentences.
-- **Import from Profolio…** brings in a standalone Profolio JSON backup (Export → JSON backup). Every old field is placed, and relationships are kept.
+- **Questions** (the ? beside a field): two or three prompts that get the writer thinking. Nothing is filled in for them.
+- **Print / PDF:** this character's sheet, the whole cast (one sheet per page), or a casting breakdown table (name, role, sex, age, look and description). Only filled fields are printed. The system print dialog offers Save as PDF.
+- **Undo:** Ctrl+Z / Ctrl+Y inside a Profolio field undoes the typing in that field. Profolio, Story Idea and Story Wall changes no longer fill up the script's undo history.
+- **Importing a standalone Profolio backup:** the button was removed because no one has old Profolio data. `importProfolioBackup` in `src/lib/profolio.ts` is kept and tested, so the button can come back easily.
 - **Story Wall link:** Add character on the Story Wall offers the Profolio cast and fills the name, role and colour. This is the only link between the two.
 
 ## Later stages
