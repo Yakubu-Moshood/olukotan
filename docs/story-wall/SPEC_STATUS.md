@@ -79,6 +79,8 @@ chronology, breakdown and Markdown save, JSON export, save → reload → reopen
 
 - **Several cards at once:** Ctrl/Cmd+click picks cards, Shift+click adds a range in a column, a column's ⋯ menu has "Select all in [column]", and a Select button (for touch) makes taps pick. A bar shows the count with Move to (Unassigned or an episode, keeping board order), Delete… (confirmation with the count and a list; removes from every arrangement; references never reused; one Undo restores) and Clear; Delete key opens the confirmation, Esc clears. A plain click still opens Card details.
 
+- **PDF import:** "Import exact breakdown" and "Import [Name]'s story" accept PDF files (text-based; scanned PDFs get a clear "needs OCR" message). `src/lib/pdf-text.ts` rebuilds paragraphs from the PDF's positioned lines (larger gaps or a first-line indent start a paragraph; wrapped lines are joined, hyphenated words rejoined; a paragraph runs on across a page when the page's last line is full width), keeps references, headings and entry starts on their own lines, and drops page numbers and headers/footers repeated at the same height. Yaks's 130-card breakdown exported to PDF imports identically to the Word file.
+
 ## Pending
 
 - Rich episode/act workspace: markers, gap notes, minimap, bulk selection, placement conflict resolution.
