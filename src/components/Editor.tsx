@@ -44,6 +44,7 @@ import { ProductionReportView } from "./ProductionReportView";
 import { ContactsView } from "./ContactsView";
 import { BudgetView } from "./BudgetView";
 import { StoryWallView } from "./StoryWallView";
+import { ProfolioView } from "./ProfolioView";
 import { isNote, noteAsBeat } from "../lib/story-wall";
 import { budgetCsv, topSheet } from "../lib/budget";
 import { contactsCsv } from "../lib/contacts";
@@ -82,7 +83,7 @@ export interface EditorProps {
   onExported(entry: { format: ExportFormat; path: string; exportedAt: string }): void;
   settings?: AppSettings; onSettingsChange?(settings: AppSettings): Promise<void> | void; recents?: RecentProject[];
   /** The view the project opens in (the home screen can open a project straight on its Story Wall). */
-  initialView?: "script" | "storywall";
+  initialView?: "script" | "storywall" | "profolio";
   onNew?(): void; onNewFromTemplate?(template: Stationery): void; onOpen?(): void; onOpenRecent?(path: string): void;
   onSaveAs?(title: string, folder: string, screenplay: string, projectData: ProjectData): Promise<void>; onRevert?(): void; onExit?(): void;
   onJoinSession?(code: string): void; joinCode?: string;
@@ -106,7 +107,7 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall">(props.initialView ?? "script");
+  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall" | "profolio">(props.initialView ?? "script");
   // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
   const [showTags, setShowTags] = useState(true);
   const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);
@@ -842,6 +843,7 @@ export function Editor(props: EditorProps) {
       { id: "view.page", label: "Page", checked: pageView, run: () => setViewMode("page") }, "separator",
       { id: "view.script", label: "Script", checked: view === "script", run: () => setView("script") },
       { id: "view.cards", label: "Index Cards", checked: view === "cards", run: () => setView("cards") },
+      { id: "view.profolio", label: "Profolio (Character Bible)", checked: view === "profolio", run: () => setView("profolio") },
       { id: "view.storywall", label: "Story Wall", checked: view === "storywall", run: () => setView("storywall") },
       { id: "view.breakdown", label: "Breakdown", checked: view === "breakdown", run: () => setView("breakdown") },
       { id: "view.stripboard", label: "Stripboard", checked: view === "stripboard", run: () => setView("stripboard") },
@@ -1076,7 +1078,7 @@ export function Editor(props: EditorProps) {
       </div>)}
     </div>
   </div>;
-  const storyWall = <StoryWallView wall={projectData.storyWall} rows={sceneRows} sceneText={firstActionOf} beats={projectData.beats} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} title={project.manifest.title} readOnly={project.readOnly}
+  const storyWall = <StoryWallView profolioCast={projectData.profolio?.characters} wall={projectData.storyWall} rows={sceneRows} sceneText={firstActionOf} beats={projectData.beats} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} title={project.manifest.title} readOnly={project.readOnly}
     onChange={(storyWall) => commitData({ ...projectData, storyWall })} onJump={(index) => focusElement(index)} onNotice={(text) => setNotice(text, 4000)} onSaveText={saveStoryWallText}/>;
   const secondPane = splitPane === "cards" ? <IndexCards rows={sceneRows} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/> : storyWall;
   const showChrome = !focusMode;
@@ -1116,6 +1118,8 @@ export function Editor(props: EditorProps) {
         {view === "budget" && <BudgetView sheets={breakdownSheets} title={project.manifest.title} onNotice={(text) => setNotice(text, 3500)} schedule={projectData.schedule} items={breakdownItems(projectData)} readOnly={project.readOnly} onExport={() => void exportBudget()}
           onChange={(schedule, items) => commitData({ ...projectData, schedule, breakdown: { ...projectData.breakdown, items } })}/>}
         {view === "storywall" && storyWall}
+        {view === "profolio" && <ProfolioView profolio={projectData.profolio} readOnly={project.readOnly} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")}
+          onChange={(profolio) => commitData({ ...projectData, profolio })} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}
       </main>
       {showChrome && showProperties && !collabPanel && <ScenePropertiesPanel row={activeSceneRow} meta={activeSceneMeta} onChange={(patch) => activeSceneMeta && updateScene(activeSceneMeta.sceneId, patch)} onClose={() => setShowProperties(false)}/>}

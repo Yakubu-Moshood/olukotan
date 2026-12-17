@@ -191,6 +191,8 @@ export interface ProjectData {
   shots?: Shot[];
   /** Story Wall: character-led scene cards arranged into episodes or acts (see src/lib/story-wall.ts). */
   storyWall?: StoryWall;
+  /** Profolio (Character Bible): the cast's character profiles, built before the Story Wall and the script. */
+  profolio?: Profolio;
   productionSnapshots: { createdAt: string; reason: string; screenplay: string }[];
 }
 
@@ -329,6 +331,7 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     ...(value?.schedule && Array.isArray(value.schedule.days) ? { schedule: value.schedule } : {}),
     ...(Array.isArray(value?.shots) ? { shots: value.shots } : {}),
     ...(value?.storyWall && Array.isArray(value.storyWall.cards) && Array.isArray(value.storyWall.arrangements) ? { storyWall: value.storyWall } : {}),
+    ...(value?.profolio && Array.isArray(value.profolio.characters) ? { profolio: value.profolio } : {}),
     ...(["elementStyles", "font", "headerFooter", "moresContinueds", "smartType", "macros", "bookmarks", "voices", "customWords", "pageLayout"] as const)
       .reduce((out, key) => (value && value[key] !== undefined ? { ...out, [key]: value[key] } : out), {} as Partial<ProjectData>),
     productionSnapshots: Array.isArray(value?.productionSnapshots) ? value.productionSnapshots : [],
@@ -396,3 +399,28 @@ export interface AppSettings {
   driveSyncEnabled: boolean;
 }
 
+
+// ── Profolio (Character Bible) ────────────────────────────────────────────────────────────────
+export type ProfolioImportance = "Main" | "Supporting" | "Minor";
+export type ProfolioTension = "Low" | "Medium" | "High" | "Volatile";
+export interface ProfolioRelationship { id: string; targetId: string; type: string; tension: ProfolioTension; notes: string }
+/** The 15 character-bible fields always shown on a profile (the writer's own list), in order. */
+export interface ProfolioBible {
+  name: string; aliases: string; sex: string; age: string; physicalDescription: string; religion: string; relationshipStatus: string;
+  education: string; occupation: string; likes: string; dislikes: string; personality: string; hobbies: string; goal: string; obstacle: string; history: string;
+}
+/** Folded sections, opened only when needed. */
+export interface ProfolioDepth {
+  concept: string; need: string; flaw: string; fear: string; secrets: string; wound: string; arcStart: string; arcEnd: string; pressure: string; stakes: string;
+  wardrobe: string; mannerisms: string; voice: string;
+}
+export interface ProfolioCharacter extends ProfolioBible, ProfolioDepth {
+  id: string; importance: ProfolioImportance; role: string; colour: string;
+  /** An uploaded picture, resized and kept in the project (data URL). */
+  picture?: string;
+  relationships: ProfolioRelationship[]; notes: string;
+  /** Where an imported character came from (e.g. a Profolio backup), for reference. */
+  importedFrom?: string;
+  createdAt: string; updatedAt: string;
+}
+export interface Profolio { schemaVersion: 1; characters: ProfolioCharacter[] }

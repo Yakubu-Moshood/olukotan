@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Clock3, FilePlus2, FolderOpen, HardDrive, HelpCircle, Import, LayoutDashboard, MoreHorizontal, Pin, RotateCcw, Search, Settings, X } from "lucide-react";
+import { ChevronDown, UsersRound, Clock3, FilePlus2, FolderOpen, HardDrive, HelpCircle, Import, LayoutDashboard, MoreHorizontal, Pin, RotateCcw, Search, Settings, X } from "lucide-react";
 import type { RecentProject } from "../types";
 import { CloudSyncPanel } from "./CloudSyncPanel";
 
@@ -8,12 +8,14 @@ const ALL_KEY = "olukotan-home-all-projects";
 const opened = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? "earlier" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }); };
 const labels: Record<string,string> = { local: "Local folder", "google-drive": "Google Drive", onedrive: "OneDrive", dropbox: "Dropbox", external: "External drive", unknown: "Unknown location" };
 
-export function Home({ recents, onCreate, onCreateStory, onImport, onOpen, onOpenRecent, onOpenStoryWall, onRemove, onPin, onReveal, onSettings, onHelp, webMode, drive }: {
+export function Home({ recents, onCreate, onCreateStory, onCreateCast, onOpenProfolio, onImport, onOpen, onOpenRecent, onOpenStoryWall, onRemove, onPin, onReveal, onSettings, onHelp, webMode, drive }: {
   /** Opens the Help guide (the same one as Help → Olukotan Help inside a project). */
   onHelp?(): void;
   recents: RecentProject[]; onCreate(): void; onImport(): void; onOpen(): void; onOpenRecent(path: string): void;
   /** New project that opens on its Story Wall; open a recent project on its Story Wall. */
   onCreateStory?(): void; onOpenStoryWall?(path: string): void;
+  /** Profolio (Character Bible): start a new project on it, or open a project on it. */
+  onCreateCast?(): void; onOpenProfolio?(path: string): void;
   onRemove(id: string): void; onPin(item: RecentProject): void; onReveal(path: string): void; onSettings(): void;
   webMode: boolean; drive: { configured: boolean; connected: boolean; busy: boolean; message: string; onConnect(): void; onSync(): void };
 }) {
@@ -27,6 +29,7 @@ export function Home({ recents, onCreate, onCreateStory, onImport, onOpen, onOpe
       <div className="hero-actions"><button className="primary large" onClick={onCreate}><FilePlus2 size={19}/> Create new project</button><button className="secondary large" onClick={onOpen}><FolderOpen size={19}/> {webMode ? "Open or sync project" : "Open project"}</button></div>
     </section>
     <section className="quick-grid">
+      {onCreateCast && <button className="quick-card profolio-card" onClick={onCreateCast}><UsersRound/><span><strong>Profolio <small className="pf-card-sub">(Character Bible)</small></strong><small><em>Build your characters here</em></small></span></button>}
       {onCreateStory && <button className="quick-card" onClick={onCreateStory}><LayoutDashboard/><span><strong>Start on the Story Wall</strong><small>Develop the story in scene cards before writing the script</small></span></button>}
       <button className="quick-card" onClick={onImport}><Import/><span><strong>Import a screenplay</strong><small>Final Draft, Word, PDF or Fountain</small></span></button>
       <button className="quick-card" disabled><RotateCcw/><span><strong>Recover unsaved work</strong><small>Recovery is offered when a project opens</small></span></button>
@@ -39,7 +42,7 @@ export function Home({ recents, onCreate, onCreateStory, onImport, onOpen, onOpe
       <div className="recent-grid">{sorted.slice(0, TOP).map((item) => <article className="project-card" key={item.projectId} onDoubleClick={() => onOpenRecent(item.path)}>
         <div className="project-card-top"><span className="storage-pill"><HardDrive size={13}/>{labels[item.storageMode] ?? "Folder"}</span><div className="card-menu"><button className="icon-button" title={item.pinned ? "Unpin" : "Pin"} onClick={() => onPin(item)}><Pin size={16} fill={item.pinned ? "currentColor" : "none"}/></button><button className="icon-button" title="Remove from recents" onClick={() => onRemove(item.projectId)}><MoreHorizontal size={18}/></button></div></div>
         <button className="card-main" onClick={() => onOpenRecent(item.path)}><h3>{item.title}</h3><p>{item.projectType.replaceAll("-", " ")}</p><small>{item.pageCount} {item.pageCount === 1 ? "page" : "pages"}</small></button>
-        <div className="card-footer"><span title={item.path}>{item.path}</span>{onOpenStoryWall && <button aria-label={`Open ${item.title} on the Story Wall`} onClick={() => onOpenStoryWall(item.path)}>Story Wall</button>}<button onClick={() => onReveal(item.path)}>Reveal</button></div>
+        <div className="card-footer"><span title={item.path}>{item.path}</span>{onOpenProfolio && <button aria-label={`Open ${item.title} in Profolio`} onClick={() => onOpenProfolio(item.path)}>Profolio</button>}{onOpenStoryWall && <button aria-label={`Open ${item.title} on the Story Wall`} onClick={() => onOpenStoryWall(item.path)}>Story Wall</button>}<button onClick={() => onReveal(item.path)}>Reveal</button></div>
       </article>)}</div>
       {sorted.length > TOP && <div className="all-projects">
         <button className="all-projects-toggle" aria-expanded={showAll} onClick={() => { setShowAll(!showAll); try { localStorage.setItem(ALL_KEY, showAll ? "closed" : "open"); } catch { /* this session only */ } }}>
@@ -48,6 +51,7 @@ export function Home({ recents, onCreate, onCreateStory, onImport, onOpen, onOpe
           <label className="all-projects-search"><Search size={15}/><input value={query} placeholder="Find a project" aria-label="Find a project" onChange={(event) => setQuery(event.target.value)}/>{query && <button className="icon-button" aria-label="Clear search" onClick={() => setQuery("")}><X size={14}/></button>}</label>
           <ul>{sorted.filter((item) => !query.trim() || item.title.toLowerCase().includes(query.trim().toLowerCase())).map((item) => <li key={item.projectId} className="project-row" onDoubleClick={() => onOpenRecent(item.path)}>
             <button className="project-row-main" onClick={() => onOpenRecent(item.path)} title={item.path}><b>{item.title}</b><small>{item.projectType.replaceAll("-", " ")} · {item.pageCount} {item.pageCount === 1 ? "page" : "pages"} · {labels[item.storageMode] ?? "Folder"} · opened {opened(item.lastOpenedAt)}</small></button>
+            {onOpenProfolio && <button className="row-action" aria-label={`Open ${item.title} in Profolio`} onClick={() => onOpenProfolio(item.path)}>Profolio</button>}
             {onOpenStoryWall && <button className="row-action" aria-label={`Open ${item.title} on the Story Wall`} onClick={() => onOpenStoryWall(item.path)}>Story Wall</button>}
             <button className="row-action" onClick={() => onReveal(item.path)}>Reveal</button>
             <button className="icon-button" title={item.pinned ? "Unpin (pinned projects show as cards)" : "Pin (show as a card at the top)"} aria-label={`${item.pinned ? "Unpin" : "Pin"} ${item.title}`} onClick={() => onPin(item)}><Pin size={15} fill={item.pinned ? "currentColor" : "none"}/></button>
