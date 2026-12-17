@@ -12,7 +12,7 @@ import {
   addNewCard,
   deleteCards, placeCards,
 } from "../lib/story-wall";
-import type { Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
+import type { ProfolioCharacter, Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
 import { Field, Modal } from "./dialogs/Modal";
 import { docxPlainText } from "../lib/docx-import";
 import { addStoryPieces, piecesByParagraph, piecesWithAi, type StoryPiece } from "../lib/character-story";
@@ -40,7 +40,9 @@ type Dialog =
  * View → Story Wall: character-led scene cards on episode or act columns. The wall is saved inside the
  * project (projectData.storyWall) through onChange; the demo wall lives only in this component.
  */
-export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings, onAiSettings, title, onChange, onJump, onNotice, onSaveText, readOnly }: {
+export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings, onAiSettings, title, onChange, onJump, onNotice, onSaveText, readOnly, profolioCast }: {
+  /** Characters built in Profolio (Character Bible); offered when adding a character to the wall. Only their names, roles and colours are used. */
+  profolioCast?: ProfolioCharacter[];
   wall?: StoryWall; rows: SceneRow[]; sceneText(row: SceneRow): string;
   /** Beats from the old Beat Board; they come onto the wall as sticky notes. */
   beats: Beat[];
@@ -369,7 +371,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     <input ref={importInput} type="file" accept=".docx,.txt,.md,.markdown,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={(event) => void openImport(event.target.files?.[0])}/>
     <input ref={restoreInput} type="file" accept=".json,application/json" hidden onChange={(event) => openRestore(event.target.files?.[0])}/>
 
-    {dialog?.kind === "character" && <CharacterDialog wall={wall} character={dialog.character} suggestions={scriptCharacters} onClose={() => setDialog(null)}
+    {dialog?.kind === "character" && <CharacterDialog wall={wall} character={dialog.character} suggestions={scriptCharacters} cast={profolioCast} onClose={() => setDialog(null)}
       reason={dialog.reason} onSave={(values) => {
         if (dialog.character) commit(updateCharacter(wall, dialog.character.id, values));
         else { const made = addCharacter(wall, values); commit(updateCharacter(made.wall, made.character.id, { movements: values.movements, color: values.color ?? made.character.color })); setCharacterId(made.character.id); if (dialog.reason) setView("character"); }
@@ -596,19 +598,31 @@ function CompareDialog({ wall, onClose }: { wall: StoryWall; onClose(): void }) 
   </Modal>;
 }
 
-function CharacterDialog({ wall, character, suggestions, reason, onClose, onSave }: {
+/** A Profolio character's place on the wall: its role when that names one, otherwise its importance. */
+function wallHierarchy(item: ProfolioCharacter) {
+  const role = item.role.toLowerCase();
+  if (role.includes("antagonist")) return "Antagonist";
+  if (role.includes("protagonist")) return "Protagonist";
+  return item.importance;
+}
+
+function CharacterDialog({ wall, character, suggestions, cast, reason, onClose, onSave }: {
+  cast?: ProfolioCharacter[];
   wall: StoryWall; character?: StoryWallCharacter; suggestions: string[]; reason?: string; onClose(): void; onSave(values: { name: string; prefix?: string; hierarchy: string; movements: string[]; color?: string }): void;
 }) {
   const [name, setName] = useState(character?.name ?? ""); const [prefix, setPrefix] = useState(character?.prefix ?? "");
   const [hierarchy, setHierarchy] = useState(character?.hierarchy ?? (wall.characters.length ? "Supporting" : "Protagonist"));
   const [movements, setMovements] = useState((character?.movements ?? ["Onset & Complication", "Escalation", "Resolution"]).join("\n"));
   const [color, setColor] = useState(character?.color ?? "");
+  const fromBible = (cast ?? []).filter((item) => item.name.trim() && !wall.characters.some((c) => c.name.toLocaleUpperCase("en-GB") === item.name.trim().toLocaleUpperCase("en-GB")));
+  const pick = (item: ProfolioCharacter) => { setName(item.name.trim()); setHierarchy(wallHierarchy(item)); setColor(item.colour); };
   const unused = suggestions.filter((item) => !wall.characters.some((c) => c.name.toLocaleUpperCase("en-GB") === item.toLocaleUpperCase("en-GB")));
   const list = movements.split("\n").map((item) => item.trim()).filter(Boolean);
   const save = () => { if (name.trim() && list.length) onSave({ name: name.trim(), prefix: character ? undefined : prefix, hierarchy, movements: list, color: color || undefined }); };
   return <Modal title={character ? `Edit ${character.name}` : "Add character"} eyebrow="Story Wall" onClose={onClose} width={480}
     footer={<><button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!name.trim() || !list.length} onClick={save}>{character ? "Save" : "Add character"}</button></>}>
     {reason && <p className="sw-reason">{reason}</p>}
+    {!character && fromBible.length > 0 && <div className="sw-from-profolio"><span>From Profolio (Character Bible)</span><div>{fromBible.map((item) => <button key={item.id} type="button" className={name.trim() === item.name.trim() ? "on" : ""} onClick={() => pick(item)}><i style={{ background: item.colour }}/>{item.name.trim()}<small>{item.importance}</small></button>)}</div></div>}
     <form onSubmit={(event) => { event.preventDefault(); save(); }}>
       <Field label="Name"><input autoFocus list="sw-script-characters" value={name} onChange={(event) => setName(event.target.value)}/></Field>
       <datalist id="sw-script-characters">{unused.map((item) => <option key={item} value={item}/>)}</datalist>
