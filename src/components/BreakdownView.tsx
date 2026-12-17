@@ -58,7 +58,7 @@ export function BreakdownView({ sheets, onJump, onDeleteItem, onExport, onSetSto
           </dl>
           <button className="secondary" onClick={() => onJump(sheet.scene.elementIndex)}>Go to scene</button>
           {!readOnly && onSuggest && <span className="bd-ai-buttons">
-            <button className="secondary" disabled={ai?.busy} title={aiReady ? "Suggest tags for this scene with Claude (sends this scene's text to Anthropic)" : "Set up AI suggestions with your Anthropic API key"}
+            <button className="secondary" disabled={ai?.busy} title={aiReady ? "Suggest tags for this scene with AI (sends this scene's text to the AI service chosen in AI Settings)" : "Set up AI with your own Anthropic or OpenAI API key"}
               onClick={async () => {
                 const sceneId = sheet.scene.sceneId;
                 setAi({ sceneId, busy: true, list: [], chosen: new Set() });
