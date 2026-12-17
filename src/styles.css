@@ -680,3 +680,14 @@
 .sw-card.drop-swap::after,.sw-note.drop-swap::after{content:"⇄ Swap";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#302f2e;color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:10px;pointer-events:none}
 .sw-card,.sw-note{position:relative}
 .ep-card.drop-swap{outline:3px dashed #302f2e;outline-offset:3px}.ep-card.drop-swap::before{content:"⇄ Swap";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2;background:#302f2e;color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:12px;pointer-events:none}
+/* Picking several cards */
+.sw-select-toggle{display:inline-flex;align-items:center;gap:5px;border:1px solid #ddd3c4;background:#fff;border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer;color:#3a342c}
+.sw-select-toggle.on{background:#302f2e;color:#fff;border-color:#302f2e}
+.sw-card.picking,.sw-note.picking{cursor:pointer}
+.sw-card.picking::before,.sw-note.picking::before{content:"";position:absolute;top:7px;right:7px;width:16px;height:16px;border-radius:50%;border:2px solid #9a8f80;background:#fff;z-index:1}
+.sw-card.picked,.sw-note.picked{outline:3px solid #c4542f;outline-offset:1px}
+.sw-card.picked::before,.sw-note.picked::before{content:"✓";border-color:#c4542f;background:#c4542f;color:#fff;font-size:11px;font-weight:800;line-height:16px;text-align:center}
+.sw-pickbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;margin:0 0 6px;background:#302f2e;color:#fff;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.18);font-size:13px}
+.sw-pickbar label{display:inline-flex;align-items:center;gap:6px}.sw-pickbar select{padding:4px 6px;border-radius:6px;border:0}
+.sw-pickbar .secondary{display:inline-flex;align-items:center;gap:5px;padding:5px 10px}.sw-pickbar-hint{margin-left:auto;font-size:11.5px;opacity:.7}
+.sw-delete-list{margin:8px 0 0;padding-left:18px;font-size:13px;max-height:220px;overflow:auto}

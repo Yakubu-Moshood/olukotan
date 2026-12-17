@@ -132,6 +132,17 @@ export function deleteCard(wall: StoryWall, id: string): StoryWall {
   return { ...cleared, arrangements: cleared.arrangements.map((item) => ({ ...item, placements: item.placements.filter((p) => p.cardId !== id) })) };
 }
 
+/** Deletes several cards and sticky notes at once (one undo step). Their references are never reused. */
+export function deleteCards(wall: StoryWall, ids: string[]): StoryWall {
+  const gone = new Set(ids);
+  const cleared = { ...wall, cards: wall.cards.filter((card) => !gone.has(card.id)) };
+  return { ...cleared, arrangements: cleared.arrangements.map((item) => ({ ...item, placements: item.placements.filter((p) => !gone.has(p.cardId)) })) };
+}
+/** Moves several cards to the end of an episode, in the order given, or back to Unassigned (containerId null). */
+export function placeCards(wall: StoryWall, ids: string[], containerId: string | null): StoryWall {
+  return ids.reduce((next, id) => placementOf(next, id)?.containerId === containerId && containerId ? next : placeCard(next, id, containerId), wall);
+}
+
 /** Places a card in a container (before another card, or at the end), or makes it unassigned (containerId null). */
 export function placeCard(wall: StoryWall, cardId: string, containerId: string | null, beforeCardId: string | null = null): StoryWall {
   return withArrangement(wall, (arrangement) => {

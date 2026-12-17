@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, BookOpenText, MoreHorizontal, RotateCcw, Columns2, PanelLeftClose, PanelLeftOpen, Copy, Download, FileUp, Plus, Printer, Redo2, Search, Sparkles, StickyNote, Trash2, Undo2, Users, X } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { ArrowDown, ArrowUp, BookOpenText, CheckSquare, MoreHorizontal, RotateCcw, Columns2, PanelLeftClose, PanelLeftOpen, Copy, Download, FileUp, Plus, Printer, Redo2, Search, Sparkles, StickyNote, Trash2, Undo2, Users, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { printNode } from "../lib/print-node";
 import type { SceneRow } from "../lib/scene-index";
 import {
@@ -10,6 +10,7 @@ import {
   placedCounts, resetAll, resetContainer,
   swapCards,
   addNewCard,
+  deleteCards, placeCards,
 } from "../lib/story-wall";
 import type { Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
 import { Field, Modal } from "./dialogs/Modal";
@@ -31,6 +32,7 @@ type Dialog =
   | { kind: "arrangement"; mode: "new" | "duplicate" | "rename"; name: string }
   | { kind: "compare" }
   | { kind: "reset-all" }
+  | { kind: "delete-many"; ids: string[] }
   | { kind: "character-story"; characterId: string }
   | null;
 
@@ -59,6 +61,11 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
   const setSize = (key: string, size: CardSize) => setSizes((current) => { const next = { ...current, [key]: size }; if (size === "full") delete next[key]; try { localStorage.setItem("olukotan-storywall-sizes", JSON.stringify(next)); } catch { /* this session only */ } return next; });
   const [columnMenu, setColumnMenu] = useState<string | null>(null);
   const [episodeView, setEpisodeView] = useState<string | null>(null);
+  // Several cards picked at once (Ctrl+click, Shift+click for a range, or tap in Select mode) for Delete or Move to.
+  const [picked, setPicked] = useState<string[]>([]);
+  const [selectMode, setSelectMode] = useState(false);
+  const anchor = useRef<string | null>(null);
+  useEffect(() => { setPicked([]); }, [view]);
   useEffect(() => {
     if (!columnMenu) return;
     const close = (event: Event) => { if (!(event.target as HTMLElement).closest?.(".sw-column-menu")) setColumnMenu(null); };
@@ -90,6 +97,15 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
 
   const scriptCharacters = useMemo(() => [...new Set(rows.flatMap((row) => row.characters))].sort(), [rows]);
 
+  useEffect(() => {
+    if (!picked.length) return;
+    const key = (event: KeyboardEvent) => {
+      if ((event.target as HTMLElement)?.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      if (event.key === "Escape") { setPicked([]); }
+      if ((event.key === "Delete" || event.key === "Backspace") && !readOnly) { event.preventDefault(); setDialog({ kind: "delete-many", ids: picked }); }
+    };
+    document.addEventListener("keydown", key); return () => document.removeEventListener("keydown", key);
+  }, [picked, readOnly]);
   if (!wall) return <WallSetup title={title} rows={rows} sceneText={sceneText} beats={beats} readOnly={readOnly} onCreate={(created) => onChange(created)} onDemo={() => setDemo(demoWall())}/>;
 
   const character = wall.characters.find((item) => item.id === characterId) ?? wall.characters[0];
@@ -189,10 +205,26 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     commit(result.wall); onNotice(`${result.added} ${result.added === 1 ? "card" : "cards"} made from the script's scenes. They're in Unassigned.`);
   };
 
+  const onCardClick = (event: ReactMouseEvent, item: StoryWallCard, list: StoryWallCard[]) => {
+    const range = event.shiftKey && anchor.current && list.some((card) => card.id === anchor.current);
+    if (range) {
+      const a = list.findIndex((card) => card.id === anchor.current), b = list.findIndex((card) => card.id === item.id);
+      const span = list.slice(Math.min(a, b), Math.max(a, b) + 1).map((card) => card.id);
+      setPicked((current) => [...current, ...span.filter((id) => !current.includes(id))]); setSelected(null); return;
+    }
+    if (event.ctrlKey || event.metaKey || event.shiftKey || selectMode || picked.length) {
+      setPicked((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id]);
+      anchor.current = item.id; setSelected(null); return;
+    }
+    anchor.current = item.id; setSelected(item.id);
+  };
+  /** Picked cards in board order (column by column, top to bottom), so moves keep the order you see. */
+  const pickedInOrder = () => { const order = columns.flatMap((column) => column.cards.map((card) => card.id)); return [...picked].sort((a, b) => order.indexOf(a) - order.indexOf(b)); };
+
   const cardView = (item: StoryWallCard, columnId: string | null, list: StoryWallCard[]) => {
     if (isNote(item)) return <article key={item.id} role="listitem" tabIndex={0} draggable={editable} aria-label={`Sticky note: ${item.description.split("\n")[0] || "empty"}`}
-      className={`sw-note ${item.id === selected ? "selected" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}:before` ? "drop-before" : over === `c:${item.id}:after` ? "drop-after" : over === `c:${item.id}:swap` ? "drop-swap" : ""}`} style={{ background: item.colour }}
-      onClick={() => setSelected(item.id)} onKeyDown={(event) => { if (event.key === "Enter") setSelected(item.id); }}
+      aria-selected={picked.includes(item.id)} className={`sw-note ${item.id === selected ? "selected" : ""} ${picked.includes(item.id) ? "picked" : ""} ${selectMode || picked.length ? "picking" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}:before` ? "drop-before" : over === `c:${item.id}:after` ? "drop-after" : over === `c:${item.id}:swap` ? "drop-swap" : ""}`} style={{ background: item.colour }}
+      onClick={(event) => onCardClick(event, item, list)} onKeyDown={(event) => { if (event.key === "Enter") setSelected(item.id); if (event.key === " ") { event.preventDefault(); setPicked((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id]); } }}
       onDragStart={(event) => { event.dataTransfer.setData("text/olukotan-card", item.id); event.dataTransfer.effectAllowed = "move"; setDragging(item.id); }}
       onDragEnd={() => { setDragging(null); setOver(null); }} onDragOver={allowCard(item.id)} onDrop={(event) => dropOnCard(event, columnId, list, item.id)}>
       <p>{item.description ? <FormattedText text={item.description}/> : <em>Empty note</em>}</p>
@@ -202,9 +234,9 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     const people = item.participants.map(nameOf).filter(Boolean) as StoryWallCharacter[];
     const owner = nameOf(item.ownerId);
     return <article key={item.id} role="listitem" tabIndex={0} draggable={editable} aria-label={`${sceneOf(wall, item.id) ? `${sceneOf(wall, item.id)} (${item.ref})` : item.ref}: ${item.shortTitle}`}
-      className={`sw-card ${item.id === selected ? "selected" : ""} ${item.sharedFrom?.length ? "shared" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}:before` ? "drop-before" : over === `c:${item.id}:after` ? "drop-after" : over === `c:${item.id}:swap` ? "drop-swap" : ""}`}
+      aria-selected={picked.includes(item.id)} className={`sw-card ${item.id === selected ? "selected" : ""} ${picked.includes(item.id) ? "picked" : ""} ${selectMode || picked.length ? "picking" : ""} ${item.sharedFrom?.length ? "shared" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}:before` ? "drop-before" : over === `c:${item.id}:after` ? "drop-after" : over === `c:${item.id}:swap` ? "drop-swap" : ""}`}
       style={owner ? { ["--owner" as string]: owner.color } : undefined}
-      onClick={() => setSelected(item.id)} onKeyDown={(event) => { if (event.key === "Enter") setSelected(item.id); }}
+      onClick={(event) => onCardClick(event, item, list)} onKeyDown={(event) => { if (event.key === "Enter") setSelected(item.id); if (event.key === " ") { event.preventDefault(); setPicked((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id]); } }}
       onDragStart={(event) => { event.dataTransfer.setData("text/olukotan-card", item.id); event.dataTransfer.effectAllowed = "move"; setDragging(item.id); }}
       onDragEnd={() => { setDragging(null); setOver(null); }} onDragOver={allowCard(item.id)} onDrop={(event) => dropOnCard(event, columnId, list, item.id)}>
       <div className="sw-card-head">{(() => {
@@ -233,6 +265,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
           <button role="tab" aria-selected={view === "character"} className={view === "character" ? "active" : ""}
             onClick={() => { if (wall.characters.length) setView("character"); else if (editable) setDialog({ kind: "character", reason: "Character story shows one character's own timeline. Add your first character to see it." }); else onNotice("This wall has no characters yet."); }}>Character story</button>
         </div>
+        {editable && <button className={`sw-select-toggle ${selectMode ? "on" : ""}`} aria-pressed={selectMode} title="Pick several cards (or Ctrl+click / Shift+click)" onClick={() => { setSelectMode(!selectMode); if (selectMode) setPicked([]); }}><CheckSquare size={15}/> {selectMode ? "Done" : "Select"}</button>}
         <button className="icon-button" aria-label="Undo wall change" title="Undo wall change" disabled={!history.past.length} onClick={undo}><Undo2 size={17}/></button>
         <button className="icon-button" aria-label="Redo wall change" title="Redo wall change" disabled={!history.future.length} onClick={redo}><Redo2 size={17}/></button>
         <button className="sw-dark" onClick={() => setDialog({ kind: "breakdown" })}>Generate breakdown</button>
@@ -297,6 +330,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
               <span className="sw-column-menu">
                 <button className="icon-button" aria-label={`${column.name} options`} aria-haspopup="menu" aria-expanded={columnMenu === sizeKey} title="Scene numbers and card size" onClick={() => setColumnMenu(columnMenu === sizeKey ? null : sizeKey)}><MoreHorizontal size={15}/></button>
                 {columnMenu === sizeKey && <div className="sw-menu" role="menu" aria-label={`${column.name} options`}>
+                  {editable && column.cards.length > 0 && <><button role="menuitem" onClick={() => { setPicked((current) => [...current, ...column.cards.map((card) => card.id).filter((id) => !current.includes(id))]); setSelected(null); setColumnMenu(null); }}>Select all in {column.name}<small>Then Delete or Move to</small></button><hr/></>}
                   {isEpisode && <><button role="menuitem" onClick={() => { setEpisodeView(column.id!); setColumnMenu(null); }}>View {column.name} on its own<small>Big cards in rows, full text</small></button><hr/></>}
                   {isEpisode && editable && <>
                     <button role="menuitem" disabled={!column.cards.some((item) => !isNote(item))} onClick={() => { commit(numberScenes(wall, column.id!)); setColumnMenu(null); onNotice(numbered ? `${column.name} renumbered in its current order.` : `${column.name} numbered ${sceneLabel(wall, column.id!, 1)} onwards. Story references are hidden; switch on "Story numbers" to see them.`); }}>{numbered ? "Renumber scenes" : "Number scenes"}<small>{sceneLabel(wall, column.id!, 1)}, {sceneLabel(wall, column.id!, 2).split(" ")[1]} … in this order</small></button>
@@ -313,6 +347,18 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
             {view === "wall" && editable && <button className="sw-add-note" aria-label={`Add a sticky note to ${column.name}`} title="Add a sticky note at the end" onClick={() => newNote({ containerId: column.id })}><StickyNote size={13}/> Sticky note</button>}
           </section>; })}
         </div>
+        {picked.length > 0 && editable && <div className="sw-pickbar" role="toolbar" aria-label="Selected cards">
+          <b>{picked.length} selected</b>
+          {view === "wall" && <label>Move to<select value="" onChange={(event) => {
+            const target = event.target.value; if (!target) return;
+            const ids = pickedInOrder(); const containerId = target === "unassigned" ? null : target;
+            commit(placeCards(wall, ids, containerId)); setPicked([]);
+            onNotice(`${ids.length} ${ids.length === 1 ? "card" : "cards"} moved to ${containerId ? wall.containers.find((item) => item.id === containerId)?.name : "Unassigned"}.`);
+          }}><option value="">Choose…</option><option value="unassigned">Unassigned</option>{wall.containers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+          <button className="secondary danger" onClick={() => setDialog({ kind: "delete-many", ids: picked })}><Trash2 size={14}/> Delete…</button>
+          <button className="secondary" onClick={() => setPicked([])}>Clear</button>
+          <span className="sw-pickbar-hint">Ctrl+click to add or remove · Shift+click for a range · Esc to clear</span>
+        </div>}
         <div className="sw-footer"><span>{view === "character" ? "Drag cards to set this character's chronology" : "Drag cards to arrange the audience order"}</span><span>· Chronology and presentation order stay independent</span>
           <label>Zoom <input type="range" min={70} max={120} value={zoom} onChange={(event) => setZoom(Number(event.target.value))}/> {zoom}%</label></div>
       </section>
@@ -346,6 +392,16 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     {episodeView && wall.containers.some((item) => item.id === episodeView) && <EpisodeView wall={wall} containerId={episodeView} editable={editable} showRefs={showRefs}
       onCommit={commit} onClose={() => setEpisodeView(null)} onSwitch={setEpisodeView} renderText={(text) => <FormattedText text={text}/>}
       onOpenCard={(id) => { setEpisodeView(null); setSelected(id); }}/>}
+    {dialog?.kind === "delete-many" && (() => {
+      const items = wall.cards.filter((card) => dialog.ids.includes(card.id));
+      const notes = items.filter(isNote).length, cards = items.length - notes;
+      const what = [cards ? `${cards} ${cards === 1 ? "card" : "cards"}` : "", notes ? `${notes} sticky ${notes === 1 ? "note" : "notes"}` : ""].filter(Boolean).join(" and ");
+      return <Modal title={`Delete ${what}?`} eyebrow="Story Wall" onClose={() => setDialog(null)} width={500}
+        footer={<><button className="secondary" onClick={() => setDialog(null)}>Cancel</button><span style={{ flex: 1 }}/><button className="primary danger" onClick={() => { commit(deleteCards(wall, dialog.ids)); setPicked([]); setSelected(null); setDialog(null); onNotice(`Deleted ${what}. Undo brings them back.`); }}><Trash2 size={15}/> Delete {items.length}</button></>}>
+        <p>They're removed from every episode and every arrangement. Their reference numbers are never reused. <b>Undo</b> brings them all back.</p>
+        <ul className="sw-delete-list">{items.slice(0, 8).map((card) => <li key={card.id}>{isNote(card) ? <i>Sticky note: {card.description.split("\n")[0] || "empty"}</i> : <><b>{card.ref}</b> {card.shortTitle}</>}</li>)}{items.length > 8 && <li>…and {items.length - 8} more</li>}</ul>
+      </Modal>;
+    })()}
     {dialog?.kind === "reset-all" && <ResetAllDialog wall={wall} onClose={() => setDialog(null)} onReset={(keepCopy) => {
       const counts = placedCounts(wall), name = activeArrangement(wall).name;
       commit(resetAll(wall, { keepCopy, copyName: `${name} (before reset ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" })})` })); setDialog(null);

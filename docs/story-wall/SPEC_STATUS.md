@@ -77,6 +77,8 @@ chronology, breakdown and Markdown save, JSON export, save → reload → reopen
 
 - **Newly created cards (NCC):** "New scene card" numbers cards NCC-01, NCC-02 … (own counter, never reused) and puts them at the top of Unassigned, newest first, above imported cards. They still belong to a character (first character on the wall, or the one in Character story; changeable in Card details). Imported cards keep their character numbering; existing hand-made cards keep their refs.
 
+- **Several cards at once:** Ctrl/Cmd+click picks cards, Shift+click adds a range in a column, a column's ⋯ menu has "Select all in [column]", and a Select button (for touch) makes taps pick. A bar shows the count with Move to (Unassigned or an episode, keeping board order), Delete… (confirmation with the count and a list; removes from every arrangement; references never reused; one Undo restores) and Clear; Delete key opens the confirmation, Esc clears. A plain click still opens Card details.
+
 ## Pending
 
 - Rich episode/act workspace: markers, gap notes, minimap, bulk selection, placement conflict resolution.
