@@ -61,7 +61,7 @@ export function AboutDialog({ onClose, onLink }: { onClose(): void; onLink(url: 
     <p>A local-first screenwriting studio by Before Light Media. The writer owns the files.</p>
     <p className="hint">Fonts: Courier Prime and Noto Sans Mono (SIL Open Font License). Spelling: en-GB Hunspell dictionary (MIT/BSD). PDF reading: pdf.js (Apache 2.0).</p>
     <button className="link-button" onClick={() => onLink("https://github.com/Yakubu-Moshood/olukotan")}>Source code on GitHub</button>
-    <button className="link-button" onClick={() => onLink("https://yakubu-moshood.github.io/olukotan/privacy.html")}>Privacy Policy</button>
+    <button className="link-button" onClick={() => onLink("https://olukotan.com/privacy.html")}>Privacy Policy</button>
   </Modal>;
 }
 
