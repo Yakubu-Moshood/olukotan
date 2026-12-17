@@ -796,3 +796,22 @@
 .stage-num{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent);color:white;font-size:11px;margin-bottom:2px}
 .stage-flow+.quick-grid{padding-top:14px}
 @media(max-width:760px){.stage-grid{grid-template-columns:1fr}.stage-grid .quick-card::after{display:none}}
+/* Profolio: questions, print */
+.pf-label .pf-spacer{flex:1}
+.pf-ask{border:0;background:transparent;color:var(--muted);padding:0 2px;display:inline-grid;place-items:center;border-radius:50%}.pf-ask:hover,.pf-ask.on{color:var(--accent)}
+.pf-questions{margin:0 0 4px;padding:8px 10px 8px 26px;background:#faf8f2;border:1px dashed var(--line);border-radius:8px;font-size:13px;line-height:1.45;color:#4a4740;display:grid;gap:3px}
+.pf-print-menu{position:relative}
+.pf-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:20;background:white;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px #0002;padding:6px;display:grid;min-width:280px}
+.pf-menu button{border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:7px;display:flex;flex-direction:column;gap:2px;color:var(--ink)}.pf-menu button:hover{background:#f6f2ec}.pf-menu small{color:var(--muted)}
+.pf-print-source{display:none}
+.pf-sheet{font-family:"Segoe UI",Arial,sans-serif;color:#222;font-size:11pt;line-height:1.45;page-break-after:always;break-after:page}
+.pf-sheet:last-child{page-break-after:auto;break-after:auto}
+.pf-sheet header{display:flex;gap:16px;align-items:center;border-bottom:2px solid #bd4d31;padding-bottom:10px;margin-bottom:12px}
+.pf-sheet header img{width:90px;height:90px;object-fit:cover;border-radius:8px}
+.pf-sheet header small{color:#777;font-size:9pt;text-transform:uppercase;letter-spacing:.06em}
+.pf-sheet h1{margin:2px 0;font-size:20pt}.pf-sheet-aka,.pf-sheet-role{margin:0;color:#555}
+.pf-sheet h2{font-size:10pt;text-transform:uppercase;letter-spacing:.08em;color:#bd4d31;margin:14px 0 6px}
+.pf-sheet dl{margin:0;display:grid;gap:6px}.pf-sheet dl div{display:grid;grid-template-columns:150px 1fr;gap:10px;break-inside:avoid}
+.pf-sheet dt{font-weight:600;color:#444}.pf-sheet dd{margin:0;white-space:pre-wrap}
+.pf-sheet-notes{white-space:pre-wrap;margin:0}
+.pf-casting table{width:100%;border-collapse:collapse;font-size:9.5pt}.pf-casting th{text-align:left;border-bottom:1.5px solid #333;padding:5px 6px}.pf-casting td{border-bottom:1px solid #ddd;padding:6px;vertical-align:top}.pf-casting tr{break-inside:avoid}

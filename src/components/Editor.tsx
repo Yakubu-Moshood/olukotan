@@ -976,6 +976,10 @@ export function Editor(props: EditorProps) {
   const keyHandler = useCallback((event: KeyboardEvent) => {
     setKeys({ caps: event.getModifierState?.("CapsLock") ?? false, num: event.getModifierState?.("NumLock") ?? false });
     if (event.defaultPrevented) return;
+    // In a text box outside the script (Profolio, Story Idea, Story Wall cards, dialogs), Ctrl+Z / Ctrl+Y undo the
+    // typing in that box, as in any app, instead of reaching for the script's undo.
+    const target = event.target as HTMLElement | null;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && ["z", "y"].includes(event.key.toLowerCase()) && target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
     if (event.altKey && !event.ctrlKey && /^[0-9]$/u.test(event.key) && runMacroRef.current(`Alt+${event.key}`)) { event.preventDefault(); return; }
     const native = ["ctrl+x", "ctrl+c", "ctrl+v", "delete"];
     for (const item of shortcutItems(menusRef.current)) {
@@ -1083,7 +1087,7 @@ export function Editor(props: EditorProps) {
     </div>
   </div>;
   const storyWall = <StoryWallView profolioCast={projectData.profolio?.characters} wall={projectData.storyWall} rows={sceneRows} sceneText={firstActionOf} beats={projectData.beats} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} title={project.manifest.title} readOnly={project.readOnly}
-    onChange={(storyWall) => commitData({ ...projectData, storyWall })} onJump={(index) => focusElement(index)} onNotice={(text) => setNotice(text, 4000)} onSaveText={saveStoryWallText}/>;
+    onChange={(storyWall) => commitData({ ...projectData, storyWall }, false)} onJump={(index) => focusElement(index)} onNotice={(text) => setNotice(text, 4000)} onSaveText={saveStoryWallText}/>;
   const secondPane = splitPane === "cards" ? <IndexCards rows={sceneRows} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/> : storyWall;
   const showChrome = !focusMode;
   const rangeForTools = selection ?? [activeIndex, activeIndex] as [number, number];
@@ -1123,13 +1127,13 @@ export function Editor(props: EditorProps) {
           onChange={(schedule, items) => commitData({ ...projectData, schedule, breakdown: { ...projectData.breakdown, items } })}/>}
         {view === "storywall" && storyWall}
         {view === "idea" && <StoryIdeaView idea={projectData.idea} castNames={(projectData.profolio?.characters ?? []).map((item) => item.name)} readOnly={project.readOnly}
-          aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} onChange={(idea) => commitData({ ...projectData, idea })} onNotice={(text) => setNotice(text, 4000)}
+          aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} onChange={(idea) => commitData({ ...projectData, idea }, false)} onNotice={(text) => setNotice(text, 4000)}
           onBuildCharacters={(names) => {
-            if (names.length) { const { profolio, added } = addNamesToProfolio(projectData.profolio ?? emptyProfolio(), names); if (added.length) { commitData({ ...projectData, profolio }); setNotice(`${added.length} ${added.length === 1 ? "character" : "characters"} added to Profolio.`, 4000); } }
+            if (names.length) { const { profolio, added } = addNamesToProfolio(projectData.profolio ?? emptyProfolio(), names); if (added.length) { commitData({ ...projectData, profolio }, false); setNotice(`${added.length} ${added.length === 1 ? "character" : "characters"} added to Profolio.`, 4000); } }
             setView("profolio");
           }}/>}
-        {view === "profolio" && <ProfolioView profolio={projectData.profolio} readOnly={project.readOnly} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")}
-          onChange={(profolio) => commitData({ ...projectData, profolio })} onNotice={(text) => setNotice(text, 4000)}/>}
+        {view === "profolio" && <ProfolioView profolio={projectData.profolio} title={project.manifest.title} readOnly={project.readOnly} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")}
+          onChange={(profolio) => commitData({ ...projectData, profolio }, false)} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}
       </main>
       {showChrome && showProperties && !collabPanel && <ScenePropertiesPanel row={activeSceneRow} meta={activeSceneMeta} onChange={(patch) => activeSceneMeta && updateScene(activeSceneMeta.sceneId, patch)} onClose={() => setShowProperties(false)}/>}
