@@ -20,7 +20,7 @@ export default function App() {
   const [recents, setRecents] = useState<RecentProject[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   /** Where the next project opens: the script (default) or its Story Wall. */
-  const [startView, setStartView] = useState<"script" | "storywall" | "profolio">("script");
+  const [startView, setStartView] = useState<"script" | "storywall" | "profolio" | "idea">("script");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -81,7 +81,7 @@ export default function App() {
     try { const path = await platform.chooseFolder("Open an Olukotan project folder"); if (path) enterProject(await platform.openProject(path)); }
     catch (reason) { window.alert(errorText(reason)); }
   };
-  const openRecent = async (path: string, view: "script" | "storywall" | "profolio" = "script") => { try { setStartView(view); enterProject(await platform.openProject(path)); } catch (reason) { window.alert(errorText(reason)); } };
+  const openRecent = async (path: string, view: "script" | "storywall" | "profolio" | "idea" = "script") => { try { setStartView(view); enterProject(await platform.openProject(path)); } catch (reason) { window.alert(errorText(reason)); } };
 
   // Desktop: look for a newer installer once at start-up and offer it quietly.
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
@@ -191,7 +191,7 @@ export default function App() {
     onReveal={() => void platform.reveal(project.projectPath)} />{updateToast}</>;
 
   const webMode = platform.kind === "web";
-  return <><Home recents={recents} onCreate={() => { setStartView("script"); setCreateOpen(true); }} onCreateStory={() => { setStartView("storywall"); setCreateOpen(true); }} onCreateCast={() => { setStartView("profolio"); setCreateOpen(true); }} onOpenProfolio={(path) => void openRecent(path, "profolio")} onImport={() => setImportOpen(true)} onOpen={() => void openFolder()} onOpenRecent={(path) => void openRecent(path)} onOpenStoryWall={(path) => void openRecent(path, "storywall")}
+  return <><Home recents={recents} onCreate={() => { setStartView("script"); setCreateOpen(true); }} onCreateStory={() => { setStartView("storywall"); setCreateOpen(true); }} onCreateIdea={() => { setStartView("idea"); setCreateOpen(true); }} onCreateCast={() => { setStartView("profolio"); setCreateOpen(true); }} onOpenProfolio={(path) => void openRecent(path, "profolio")} onImport={() => setImportOpen(true)} onOpen={() => void openFolder()} onOpenRecent={(path) => void openRecent(path)} onOpenStoryWall={(path) => void openRecent(path, "storywall")}
     onRemove={(id) => void platform.removeRecent(id).then(refresh)} onPin={(item) => void platform.pinRecent(item.projectId, !item.pinned).then(refresh)} onReveal={(path) => void platform.reveal(path)} onSettings={() => setSettingsOpen(true)} onHelp={() => setHelpOpen(true)} webMode={webMode}
     drive={{ configured: settings.driveSyncEnabled && Boolean(settings.googleClientId), connected: driveConnected, busy: driveBusy, message: driveMessage, onConnect: () => void syncDrive(), onSync: () => void syncDrive() }} />
     {helpOpen && <HelpDialog onClose={() => setHelpOpen(false)}/>}

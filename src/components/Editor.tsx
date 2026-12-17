@@ -45,6 +45,9 @@ import { ContactsView } from "./ContactsView";
 import { BudgetView } from "./BudgetView";
 import { StoryWallView } from "./StoryWallView";
 import { ProfolioView } from "./ProfolioView";
+import { StoryIdeaView } from "./StoryIdeaView";
+import { addNamesToProfolio } from "../lib/story-idea";
+import { emptyProfolio } from "../lib/profolio";
 import { isNote, noteAsBeat } from "../lib/story-wall";
 import { budgetCsv, topSheet } from "../lib/budget";
 import { contactsCsv } from "../lib/contacts";
@@ -83,7 +86,7 @@ export interface EditorProps {
   onExported(entry: { format: ExportFormat; path: string; exportedAt: string }): void;
   settings?: AppSettings; onSettingsChange?(settings: AppSettings): Promise<void> | void; recents?: RecentProject[];
   /** The view the project opens in (the home screen can open a project straight on its Story Wall). */
-  initialView?: "script" | "storywall" | "profolio";
+  initialView?: "script" | "storywall" | "profolio" | "idea";
   onNew?(): void; onNewFromTemplate?(template: Stationery): void; onOpen?(): void; onOpenRecent?(path: string): void;
   onSaveAs?(title: string, folder: string, screenplay: string, projectData: ProjectData): Promise<void>; onRevert?(): void; onExit?(): void;
   onJoinSession?(code: string): void; joinCode?: string;
@@ -107,7 +110,7 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall" | "profolio">(props.initialView ?? "script");
+  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall" | "profolio" | "idea">(props.initialView ?? "script");
   // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
   const [showTags, setShowTags] = useState(true);
   const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);
@@ -843,6 +846,7 @@ export function Editor(props: EditorProps) {
       { id: "view.page", label: "Page", checked: pageView, run: () => setViewMode("page") }, "separator",
       { id: "view.script", label: "Script", checked: view === "script", run: () => setView("script") },
       { id: "view.cards", label: "Index Cards", checked: view === "cards", run: () => setView("cards") },
+      { id: "view.idea", label: "Story Idea", checked: view === "idea", run: () => setView("idea") },
       { id: "view.profolio", label: "Profolio (Character Bible)", checked: view === "profolio", run: () => setView("profolio") },
       { id: "view.storywall", label: "Story Wall", checked: view === "storywall", run: () => setView("storywall") },
       { id: "view.breakdown", label: "Breakdown", checked: view === "breakdown", run: () => setView("breakdown") },
@@ -1118,6 +1122,12 @@ export function Editor(props: EditorProps) {
         {view === "budget" && <BudgetView sheets={breakdownSheets} title={project.manifest.title} onNotice={(text) => setNotice(text, 3500)} schedule={projectData.schedule} items={breakdownItems(projectData)} readOnly={project.readOnly} onExport={() => void exportBudget()}
           onChange={(schedule, items) => commitData({ ...projectData, schedule, breakdown: { ...projectData.breakdown, items } })}/>}
         {view === "storywall" && storyWall}
+        {view === "idea" && <StoryIdeaView idea={projectData.idea} castNames={(projectData.profolio?.characters ?? []).map((item) => item.name)} readOnly={project.readOnly}
+          aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} onChange={(idea) => commitData({ ...projectData, idea })} onNotice={(text) => setNotice(text, 4000)}
+          onBuildCharacters={(names) => {
+            if (names.length) { const { profolio, added } = addNamesToProfolio(projectData.profolio ?? emptyProfolio(), names); if (added.length) { commitData({ ...projectData, profolio }); setNotice(`${added.length} ${added.length === 1 ? "character" : "characters"} added to Profolio.`, 4000); } }
+            setView("profolio");
+          }}/>}
         {view === "profolio" && <ProfolioView profolio={projectData.profolio} readOnly={project.readOnly} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")}
           onChange={(profolio) => commitData({ ...projectData, profolio })} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "script" && (split === "none" ? scriptPane : <div className={`split-panes ${split}`}><div className="pane">{scriptPane}</div><div className="pane second">{secondPane}</div></div>)}

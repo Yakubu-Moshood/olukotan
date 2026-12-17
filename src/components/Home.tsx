@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, UsersRound, Clock3, FilePlus2, FolderOpen, HardDrive, HelpCircle, Import, LayoutDashboard, MoreHorizontal, Pin, RotateCcw, Search, Settings, X } from "lucide-react";
+import { ChevronDown, Lightbulb, UsersRound, Clock3, FilePlus2, FolderOpen, HardDrive, HelpCircle, Import, LayoutDashboard, MoreHorizontal, Pin, RotateCcw, Search, Settings, X } from "lucide-react";
 import type { RecentProject } from "../types";
 import { CloudSyncPanel } from "./CloudSyncPanel";
 
@@ -8,14 +8,16 @@ const ALL_KEY = "olukotan-home-all-projects";
 const opened = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? "earlier" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }); };
 const labels: Record<string,string> = { local: "Local folder", "google-drive": "Google Drive", onedrive: "OneDrive", dropbox: "Dropbox", external: "External drive", unknown: "Unknown location" };
 
-export function Home({ recents, onCreate, onCreateStory, onCreateCast, onOpenProfolio, onImport, onOpen, onOpenRecent, onOpenStoryWall, onRemove, onPin, onReveal, onSettings, onHelp, webMode, drive }: {
+export function Home({ recents, onCreate, onCreateStory, onCreateIdea, onCreateCast, onOpenProfolio, onImport, onOpen, onOpenRecent, onOpenStoryWall, onRemove, onPin, onReveal, onSettings, onHelp, webMode, drive }: {
   /** Opens the Help guide (the same one as Help → Olukotan Help inside a project). */
   onHelp?(): void;
   recents: RecentProject[]; onCreate(): void; onImport(): void; onOpen(): void; onOpenRecent(path: string): void;
   /** New project that opens on its Story Wall; open a recent project on its Story Wall. */
   onCreateStory?(): void; onOpenStoryWall?(path: string): void;
   /** Profolio (Character Bible): start a new project on it, or open a project on it. */
-  onCreateCast?(): void; onOpenProfolio?(path: string): void;
+  onCreateCast?(): void;
+  /** Story Idea: start a new project on the idea page (the first stage). */
+  onCreateIdea?(): void; onOpenProfolio?(path: string): void;
   onRemove(id: string): void; onPin(item: RecentProject): void; onReveal(path: string): void; onSettings(): void;
   webMode: boolean; drive: { configured: boolean; connected: boolean; busy: boolean; message: string; onConnect(): void; onSync(): void };
 }) {
@@ -28,9 +30,15 @@ export function Home({ recents, onCreate, onCreateStory, onCreateCast, onOpenPro
     <section className="hero"><p className="eyebrow">Local-first writing studio</p><h1>Your stories.<br/><em>Your files.</em></h1><p>Write, organise and protect your work—without surrendering control of it.</p>
       <div className="hero-actions"><button className="primary large" onClick={onCreate}><FilePlus2 size={19}/> Create new project</button><button className="secondary large" onClick={onOpen}><FolderOpen size={19}/> {webMode ? "Open or sync project" : "Open project"}</button></div>
     </section>
+    {(onCreateIdea || onCreateCast || onCreateStory) && <section className="stage-flow" aria-label="Start a story, step by step">
+      <h3>Start a story, step by step</h3>
+      <div className="stage-grid">
+        {onCreateIdea && <button className="quick-card profolio-card" onClick={onCreateIdea}><Lightbulb/><span><b className="stage-num">1</b><strong>Story Idea</strong><small><em>Get it down, however messy</em></small></span></button>}
+        {onCreateCast && <button className="quick-card profolio-card" onClick={onCreateCast}><UsersRound/><span><b className="stage-num">2</b><strong>Profolio <small className="pf-card-sub">(Character Bible)</small></strong><small><em>Build your characters here</em></small></span></button>}
+        {onCreateStory && <button className="quick-card" onClick={onCreateStory}><LayoutDashboard/><span><b className="stage-num">3</b><strong>Story Wall</strong><small>Arrange the story in scene cards before the script</small></span></button>}
+      </div>
+    </section>}
     <section className="quick-grid">
-      {onCreateCast && <button className="quick-card profolio-card" onClick={onCreateCast}><UsersRound/><span><strong>Profolio <small className="pf-card-sub">(Character Bible)</small></strong><small><em>Build your characters here</em></small></span></button>}
-      {onCreateStory && <button className="quick-card" onClick={onCreateStory}><LayoutDashboard/><span><strong>Start on the Story Wall</strong><small>Develop the story in scene cards before writing the script</small></span></button>}
       <button className="quick-card" onClick={onImport}><Import/><span><strong>Import a screenplay</strong><small>Final Draft, Word, PDF or Fountain</small></span></button>
       <button className="quick-card" disabled><RotateCcw/><span><strong>Recover unsaved work</strong><small>Recovery is offered when a project opens</small></span></button>
       <button className="quick-card" disabled={!onHelp} onClick={onHelp}><HelpCircle/><span><strong>Help and guides</strong><small>Read the included documentation</small></span></button>
