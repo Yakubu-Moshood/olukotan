@@ -24,3 +24,21 @@ export async function checkForUpdate(currentVersion: string, fetcher: typeof fet
   const installer = release.assets?.find((asset) => /setup\.exe$/iu.test(asset.name));
   return { version: release.tag_name.replace(/^v/u, ""), downloadUrl: installer?.browser_download_url ?? release.html_url, pageUrl: release.html_url, publishedAt: release.published_at };
 }
+
+/**
+ * "Update now": installs the update in place when this copy can (see installUpdate), otherwise opens the installer download
+ * as before. Status text goes to onStatus.
+ */
+export async function updateNow(info: UpdateInfo, onStatus: (text: string) => void,
+  deps: { installUpdate: (onProgress?: (percent: number | null) => void) => Promise<"installing" | "unavailable">; openExternal: (url: string) => Promise<void> }): Promise<"installing" | "downloaded"> {
+  onStatus(`Downloading Olukotan ${info.version}…`);
+  try {
+    const result = await deps.installUpdate((percent) => onStatus(percent === null ? `Downloading Olukotan ${info.version}…` : `Downloading Olukotan ${info.version}… ${percent}%`));
+    if (result === "installing") { onStatus("Installing… Olukotan will restart in a moment."); return "installing"; }
+    onStatus("Opening the installer download. Run it to update; your scripts are kept.");
+  } catch (reason) {
+    onStatus(`The update couldn't install by itself${reason instanceof Error && reason.message ? ` (${reason.message})` : ""}. Opening the installer download instead.`);
+  }
+  await deps.openExternal(info.downloadUrl);
+  return "downloaded";
+}

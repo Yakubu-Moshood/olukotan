@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download, FolderOpen, RefreshCw, X } from "lucide-react";
-import { appVersion, desktop, openExternal } from "../platform";
-import { checkForUpdate, RELEASES_PAGE, type UpdateInfo } from "../lib/updates";
+import { appVersion, desktop, installUpdate, openExternal } from "../platform";
+import { checkForUpdate, RELEASES_PAGE, updateNow, type UpdateInfo } from "../lib/updates";
 import type { AppSettings } from "../types";
 
 export function SettingsDialog({ initial, onClose, onSave, webMode }: { initial: AppSettings; onClose(): void; onSave(value: AppSettings): Promise<void>; webMode: boolean }) {
@@ -30,6 +30,7 @@ function UpdatesSection() {
   const [version, setVersion] = useState<string | null | undefined>(undefined);
   const [state, setState] = useState<"idle" | "checking" | "latest" | "available" | "error">("idle");
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [progress, setProgress] = useState("");
   useEffect(() => { void appVersion().then(setVersion).catch(() => setVersion(null)); }, []);
   const check = async () => {
     if (!version) return;
@@ -44,8 +45,8 @@ function UpdatesSection() {
         <div className="settings-update"><span>Installed: <b>Olukotan {version}</b></span>
           <button type="button" className="secondary" disabled={state === "checking"} onClick={() => void check()}><RefreshCw size={15}/> {state === "checking" ? "Checking…" : "Check for updates"}</button></div>
         {state === "latest" && <p className="hint" role="status">You have the latest version.</p>}
-        {state === "available" && update && <div className="settings-update available" role="status"><span><b>Olukotan {update.version}</b> is available. Download the installer and run it; your scripts are kept.</span>
-          <button type="button" className="primary" onClick={() => void openExternal(update.downloadUrl)}><Download size={15}/> Download</button></div>}
+        {state === "available" && update && <div className="settings-update available" role="status"><span>{progress || <><b>Olukotan {update.version}</b> is available. Update now to download and install it; Olukotan restarts when it's done, and your scripts are kept.</>}</span>
+          {!progress && <button type="button" className="primary" onClick={() => void updateNow(update, setProgress, { installUpdate, openExternal })}><Download size={15}/> Update now</button>}</div>}
         {state === "error" && <p className="error" role="status">Couldn't reach GitHub. Check your internet connection, or <button type="button" className="link-button" onClick={() => void openExternal(RELEASES_PAGE)}>open the releases page</button>.</p>}
         <p className="hint">A new version is usually ready about 4 minutes after a change is merged.</p>
       </>}

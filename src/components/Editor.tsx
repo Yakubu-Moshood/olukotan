@@ -34,7 +34,7 @@ import { ScenePropertiesPanel } from "./ScenePropertiesPanel";
 import { findAll, nextMatch, replaceAll, replaceMatch, type FindOptions } from "../lib/find";
 import { exportScreenplay } from "../lib/exporters";
 import { backupArchive, backupFileName } from "../lib/backup";
-import { checkForUpdate } from "../lib/updates";
+import { checkForUpdate, updateNow } from "../lib/updates";
 import { breakdownCsv, breakdownItems, categoryOf, deleteItem, sceneBreakdowns, tagAt, tagText, untagAt, type BreakdownCategoryId } from "../lib/breakdown";
 import { BreakdownView } from "./BreakdownView";
 import { StripboardView } from "./StripboardView";
@@ -52,7 +52,7 @@ import { buildBoard, scheduleCsv } from "../lib/schedule";
 import { AiSettingsDialog, TagDialog } from "./dialogs/BreakdownDialogs";
 import { activeSettings, applySuggestions, askAi, loadAiConfig, loadAiSettings, parseSuggestions, saveAiConfig, scenePrompt, type AiSettings, type Suggestion as TagSuggestion } from "../lib/ai-breakdown";
 import { printPdf } from "../lib/print";
-import { appVersion, closeAppWindow, openExternal, platform, saveFileAs, setWindowTitle, toggleFullscreen } from "../platform";
+import { appVersion, closeAppWindow, openExternal, platform, saveFileAs, setWindowTitle, toggleFullscreen, installUpdate } from "../platform";
 import type { Stationery } from "../lib/stationery";
 import { CollabSession, applyPatch, diffElements, sessionCode, type ChatMessage, type CollabMessage, type Participant } from "../lib/collab";
 import type { SpeechLine } from "../lib/speech";
@@ -733,7 +733,8 @@ export function Editor(props: EditorProps) {
     try {
       const update = await checkForUpdate(version);
       if (!update) { setNotice(`You have the latest Olukotan (${version}).`); return; }
-      setConfirm({ title: `Olukotan ${update.version} is available`, message: `You have ${version}. Download the new installer, then run it to update. Your scripts are kept.`, confirmLabel: "Download", onConfirm: () => void openExternal(update.downloadUrl) });
+      setConfirm({ title: `Olukotan ${update.version} is available`, message: `You have ${version}. Update now to download and install it; Olukotan restarts when it's done. Your scripts are kept.`, confirmLabel: "Update now",
+        onConfirm: () => leaveWith(() => void updateNow(update, (text) => setNotice(text, 60000), { installUpdate, openExternal })) });
     } catch { setNotice("Couldn't reach GitHub to check for updates. Check your internet connection.", 6000); }
   };
   const backup = async () => {
