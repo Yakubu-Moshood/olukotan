@@ -399,6 +399,52 @@ export function addArrangement(wall: StoryWall, name: string, copyCurrent: boole
   const arrangement: StoryWallArrangement = { id: storyId("arr"), name: name.trim() || "New arrangement", placements: copyCurrent ? activeArrangement(wall).placements.map((item) => ({ ...item })) : [] };
   return { ...wall, arrangements: [...wall.arrangements, arrangement], activeArrangementId: arrangement.id };
 }
+/**
+ * Sends every card and sticky note in one episode (or act) back to Unassigned, in the current arrangement only. The episode
+ * stays, empty; the cards' scene numbers go with their placements, so the story references show again. Cards, text and
+ * character timelines are untouched.
+ */
+/**
+ * Two placed cards trade places: each takes the other's episode and position. Within one episode, scene numbers stay with
+ * their cards (as with any reorder, until Renumber); a card moving to a different episode loses its number, as when moved by
+ * hand. Does nothing unless both cards are in episodes.
+ */
+export function swapCards(wall: StoryWall, a: string, b: string): StoryWall {
+  if (a === b) return wall;
+  return withArrangement(wall, (arrangement) => {
+    const ia = arrangement.placements.findIndex((item) => item.cardId === a), ib = arrangement.placements.findIndex((item) => item.cardId === b);
+    if (ia < 0 || ib < 0) return arrangement;
+    const pa = arrangement.placements[ia], pb = arrangement.placements[ib];
+    const moved = (from: typeof pa, to: typeof pa) => {
+      const { scene, ...rest } = from;
+      return from.containerId === to.containerId && scene ? { ...rest, containerId: to.containerId, scene } : { ...rest, containerId: to.containerId };
+    };
+    const placements = [...arrangement.placements];
+    placements[ia] = moved(pb, pa); placements[ib] = moved(pa, pb);
+    return { ...arrangement, placements };
+  });
+}
+
+export function resetContainer(wall: StoryWall, containerId: string): StoryWall {
+  return withArrangement(wall, (arrangement) => ({ ...arrangement, placements: arrangement.placements.filter((item) => item.containerId !== containerId) }));
+}
+/**
+ * Sends every card in every episode back to Unassigned, in the current arrangement. With keepCopy, a copy of the arrangement
+ * as it was is saved first (named "<name> (before reset)") and the reset arrangement stays the one in use.
+ */
+export function resetAll(wall: StoryWall, options: { keepCopy?: boolean; copyName?: string } = {}): StoryWall {
+  const current = activeArrangement(wall);
+  let next = wall;
+  if (options.keepCopy) next = switchArrangement(addArrangement(wall, options.copyName ?? `${current.name} (before reset)`, true), current.id);
+  return withArrangement(next, (arrangement) => ({ ...arrangement, placements: [] }));
+}
+/** How many cards and notes sit in episodes (current arrangement), and in how many episodes. */
+export function placedCounts(wall: StoryWall): { cards: number; notes: number; containers: number } {
+  const placements = activeArrangement(wall).placements;
+  const notes = placements.filter((item) => wall.cards.find((card) => card.id === item.cardId)?.kind === "note").length;
+  return { cards: placements.length - notes, notes, containers: new Set(placements.map((item) => item.containerId)).size };
+}
+
 export const switchArrangement = (wall: StoryWall, id: string): StoryWall => wall.arrangements.some((item) => item.id === id) ? { ...wall, activeArrangementId: id } : wall;
 export const renameArrangement = (wall: StoryWall, id: string, name: string): StoryWall => ({ ...wall, arrangements: wall.arrangements.map((item) => item.id === id ? { ...item, name: name.trim() || item.name } : item) });
 /** Deletes an arrangement (never the last one). Cards are untouched. */

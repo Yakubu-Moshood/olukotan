@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, BookOpenText, MoreHorizontal, Columns2, PanelLeftClose, PanelLeftOpen, Copy, Download, FileUp, Plus, Printer, Redo2, Search, Sparkles, StickyNote, Trash2, Undo2, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpenText, MoreHorizontal, RotateCcw, Columns2, PanelLeftClose, PanelLeftOpen, Copy, Download, FileUp, Plus, Printer, Redo2, Search, Sparkles, StickyNote, Trash2, Undo2, Users, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { printNode } from "../lib/print-node";
 import type { SceneRow } from "../lib/scene-index";
@@ -7,6 +7,8 @@ import {
   bestSplit, fromPrototype, importEntries, moveInChronology, placeCard, splitEntries, SPLIT_LABELS, type SplitMode, placementOf, presentationOrder, pushHistory, redoWall, removeContainer, renameContainer, STATUSES,
   undoWall, updateCard, updateCharacter, validateWall, type ImportEntry, type WallHistory, sectionsOf,
   clearScenes, hasScenes, numberScenes, sceneLabel, sceneOf, setScene,
+  placedCounts, resetAll, resetContainer,
+  swapCards,
 } from "../lib/story-wall";
 import type { Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
 import { Field, Modal } from "./dialogs/Modal";
@@ -27,6 +29,7 @@ type Dialog =
   | { kind: "restore"; wall: StoryWall; filename: string }
   | { kind: "arrangement"; mode: "new" | "duplicate" | "rename"; name: string }
   | { kind: "compare" }
+  | { kind: "reset-all" }
   | { kind: "character-story"; characterId: string }
   | null;
 
@@ -112,11 +115,27 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     else commit(placeCard(wall, id, columnId, beforeId));
   };
   const allow = (key: string) => (event: DragEvent) => { if (!editable) return; event.preventDefault(); event.stopPropagation(); autoScroll(event); if (over !== key) setOver(key); };
-  /** Over a card: the top half drops before it, the bottom half after it (before the next card, or at the end). */
-  const lowerHalf = (event: DragEvent) => { const box = (event.currentTarget as HTMLElement).getBoundingClientRect(); return event.clientY > box.top + box.height / 2; };
-  const allowCard = (id: string) => (event: DragEvent) => allow(`c:${id}:${lowerHalf(event) ? "after" : "before"}`)(event);
+  /**
+   * Over a card: near its top edge the dragged card goes before it, near its bottom edge after it. When both cards are in
+   * episodes, the middle of the card swaps them (each takes the other's place). Otherwise the top half is before, the bottom
+   * half after.
+   */
+  const zoneOf = (event: DragEvent, id: string): "before" | "after" | "swap" => {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect(), at = (event.clientY - box.top) / box.height;
+    const canSwap = view === "wall" && dragging && dragging !== id && placementOf(wall, dragging) && placementOf(wall, id);
+    if (!canSwap) return at > 0.5 ? "after" : "before";
+    return at < 0.28 ? "before" : at > 0.72 ? "after" : "swap";
+  };
+  const allowCard = (id: string) => (event: DragEvent) => allow(`c:${id}:${zoneOf(event, id)}`)(event);
   const dropOnCard = (event: DragEvent, columnId: string | null, list: StoryWallCard[], id: string) => {
-    if (!lowerHalf(event)) { drop(event, columnId, id); return; }
+    const zone = zoneOf(event, id);
+    if (zone === "swap") {
+      event.preventDefault(); event.stopPropagation();
+      const dragged = event.dataTransfer.getData("text/olukotan-card") || dragging; setDragging(null); setOver(null);
+      if (dragged && dragged !== id && editable) commit(swapCards(wall, dragged, id));
+      return;
+    }
+    if (zone === "before") { drop(event, columnId, id); return; }
     const next = list[list.findIndex((item) => item.id === id) + 1];
     drop(event, columnId, next ? next.id : null);
   };
@@ -171,7 +190,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
 
   const cardView = (item: StoryWallCard, columnId: string | null, list: StoryWallCard[]) => {
     if (isNote(item)) return <article key={item.id} role="listitem" tabIndex={0} draggable={editable} aria-label={`Sticky note: ${item.description.split("\n")[0] || "empty"}`}
-      className={`sw-note ${item.id === selected ? "selected" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}:before` ? "drop-before" : over === `c:${item.id}:after` ? "drop-after" : ""}`} style={{ background: item.colour }}
+      className={`sw-note ${item.id === selected ? "selected" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}:before` ? "drop-before" : over === `c:${item.id}:after` ? "drop-after" : over === `c:${item.id}:swap` ? "drop-swap" : ""}`} style={{ background: item.colour }}
       onClick={() => setSelected(item.id)} onKeyDown={(event) => { if (event.key === "Enter") setSelected(item.id); }}
       onDragStart={(event) => { event.dataTransfer.setData("text/olukotan-card", item.id); event.dataTransfer.effectAllowed = "move"; setDragging(item.id); }}
       onDragEnd={() => { setDragging(null); setOver(null); }} onDragOver={allowCard(item.id)} onDrop={(event) => dropOnCard(event, columnId, list, item.id)}>
@@ -182,7 +201,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     const people = item.participants.map(nameOf).filter(Boolean) as StoryWallCharacter[];
     const owner = nameOf(item.ownerId);
     return <article key={item.id} role="listitem" tabIndex={0} draggable={editable} aria-label={`${sceneOf(wall, item.id) ? `${sceneOf(wall, item.id)} (${item.ref})` : item.ref}: ${item.shortTitle}`}
-      className={`sw-card ${item.id === selected ? "selected" : ""} ${item.sharedFrom?.length ? "shared" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}:before` ? "drop-before" : over === `c:${item.id}:after` ? "drop-after" : ""}`}
+      className={`sw-card ${item.id === selected ? "selected" : ""} ${item.sharedFrom?.length ? "shared" : ""} ${item.id === dragging ? "dragging" : ""} ${over === `c:${item.id}:before` ? "drop-before" : over === `c:${item.id}:after` ? "drop-after" : over === `c:${item.id}:swap` ? "drop-swap" : ""}`}
       style={owner ? { ["--owner" as string]: owner.color } : undefined}
       onClick={() => setSelected(item.id)} onKeyDown={(event) => { if (event.key === "Enter") setSelected(item.id); }}
       onDragStart={(event) => { event.dataTransfer.setData("text/olukotan-card", item.id); event.dataTransfer.effectAllowed = "move"; setDragging(item.id); }}
@@ -261,6 +280,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
               <button className="sw-mini" disabled={wall.arrangements.length < 2} title={wall.arrangements.length < 2 ? "The only arrangement can't be deleted" : "Delete this arrangement (cards are kept)"} onClick={() => commit(deleteArrangement(wall, arrangement.id))}>Delete</button>
             </>}
             <button className="sw-mini" disabled={wall.arrangements.length < 2} onClick={() => setDialog({ kind: "compare" })}><Columns2 size={13}/> Compare</button>
+            {editable && <button className="sw-mini" disabled={!activeArrangement(wall).placements.length} title="Send every card in every episode back to Unassigned" onClick={() => setDialog({ kind: "reset-all" })}><RotateCcw size={13}/> Reset all…</button>}
             {hasScenes(wall) && <label className="sw-switch" title="Show each scene's story breakdown reference (JOCHEBED-01) beside its scene number"><input type="checkbox" role="switch" checked={showRefs} onChange={toggleRefs}/><span aria-hidden="true"/>Story numbers</label>}
           </div>}</div>
           {view === "wall" && editable && <button className="secondary" onClick={() => setDialog({ kind: "container", name: `${wall.containers[0]?.kind === "act" ? "Act" : "Episode"} ${wall.containers.length + 1}` })}><Plus size={14}/> Add {wall.containers[0]?.kind === "act" ? "act" : "episode"}</button>}
@@ -280,6 +300,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
                   {isEpisode && editable && <>
                     <button role="menuitem" disabled={!column.cards.some((item) => !isNote(item))} onClick={() => { commit(numberScenes(wall, column.id!)); setColumnMenu(null); onNotice(numbered ? `${column.name} renumbered in its current order.` : `${column.name} numbered ${sceneLabel(wall, column.id!, 1)} onwards. Story references are hidden; switch on "Story numbers" to see them.`); }}>{numbered ? "Renumber scenes" : "Number scenes"}<small>{sceneLabel(wall, column.id!, 1)}, {sceneLabel(wall, column.id!, 2).split(" ")[1]} … in this order</small></button>
                     <button role="menuitem" disabled={!numbered} onClick={() => { commit(clearScenes(wall, column.id!)); setColumnMenu(null); }}>Clear scene numbers<small>The story references show again</small></button>
+                    <button role="menuitem" disabled={!column.cards.length} onClick={() => { const n = column.cards.length; commit(resetContainer(wall, column.id!)); setColumnMenu(null); onNotice(`${column.name} reset: ${n} ${n === 1 ? "card" : "cards"} back in Unassigned. Undo brings them back.`); }}>Send all cards back to Unassigned<small>Empties {column.name} only; Undo brings them back</small></button>
                     <hr/>
                   </>}
                   <span className="sw-menu-label">Card size</span>
@@ -324,6 +345,11 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     {episodeView && wall.containers.some((item) => item.id === episodeView) && <EpisodeView wall={wall} containerId={episodeView} editable={editable} showRefs={showRefs}
       onCommit={commit} onClose={() => setEpisodeView(null)} onSwitch={setEpisodeView} renderText={(text) => <FormattedText text={text}/>}
       onOpenCard={(id) => { setEpisodeView(null); setSelected(id); }}/>}
+    {dialog?.kind === "reset-all" && <ResetAllDialog wall={wall} onClose={() => setDialog(null)} onReset={(keepCopy) => {
+      const counts = placedCounts(wall), name = activeArrangement(wall).name;
+      commit(resetAll(wall, { keepCopy, copyName: `${name} (before reset ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" })})` })); setDialog(null);
+      onNotice(`${counts.cards + counts.notes} cards and notes back in Unassigned.${keepCopy ? ` The arrangement as it was is saved as "${name} (before reset…)"; pick it in the arrangement list to go back.` : " Undo brings them back."}`);
+    }}/>}
     {dialog?.kind === "compare" && <CompareDialog wall={wall} onClose={() => setDialog(null)}/>}
     {dialog?.kind === "character-story" && wall.characters.some((item) => item.id === dialog.characterId) && <CharacterStoryDialog character={wall.characters.find((item) => item.id === dialog.characterId)!}
       aiSettings={aiSettings ?? null} onAiSettings={onAiSettings} onClose={() => setDialog(null)}
@@ -483,6 +509,18 @@ function CharacterStoryDialog({ character, aiSettings, onAiSettings, onClose, on
         <input type="checkbox" checked={chosen.has(piece.id)} onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(piece.id); else next.delete(piece.id); setChosen(next); }}/>
         <span>{piece.title && <b>{piece.title}. </b>}{piece.text}{as === "cards" && piece.movement && <small> · {piece.movement}</small>}</span></label></li>)}</ol>
     </>}
+  </Modal>;
+}
+
+/** Reset all: every card in every episode back to Unassigned, with an option (ticked) to keep a copy of the arrangement first. */
+function ResetAllDialog({ wall, onClose, onReset }: { wall: StoryWall; onClose(): void; onReset(keepCopy: boolean): void }) {
+  const [keepCopy, setKeepCopy] = useState(true);
+  const { cards, notes, containers } = placedCounts(wall);
+  const kind = wall.containers[0]?.kind === "act" ? "act" : "episode";
+  return <Modal title="Reset all episodes?" eyebrow={activeArrangement(wall).name} onClose={onClose} width={520}
+    footer={<><button className="secondary" onClick={onClose}>Cancel</button><span style={{ flex: 1 }}/><button className="primary" onClick={() => onReset(keepCopy)}><RotateCcw size={15}/> Reset all</button></>}>
+    <p>This moves <b>{cards} {cards === 1 ? "card" : "cards"}</b>{notes ? <> and <b>{notes} sticky {notes === 1 ? "note" : "notes"}</b></> : null} from <b>{containers} {containers === 1 ? kind : `${kind}s`}</b> back to Unassigned. The {kind}s stay, empty, and scene numbers in this arrangement are cleared. The cards themselves, their text and the character timelines don't change.</p>
+    <label className="sw-check sw-keep-copy"><input type="checkbox" checked={keepCopy} onChange={(event) => setKeepCopy(event.target.checked)}/> <span><b>Keep a copy of the arrangement as it is now</b><br/><small>Saved in the arrangement list, so you can go back to it any time, even after closing the app. Without it, only Undo can bring this back.</small></span></label>
   </Modal>;
 }
 
