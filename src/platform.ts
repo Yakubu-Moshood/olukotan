@@ -117,3 +117,25 @@ export async function appVersion(): Promise<string | null> {
   const { getVersion } = await import("@tauri-apps/api/app");
   return getVersion();
 }
+
+/**
+ * One-click update on the desktop app: downloads the signed update, installs it and restarts Olukotan. Returns
+ * "unavailable" when this copy can't update itself (a build without the updater key, or the release wasn't signed), so the
+ * caller can fall back to downloading the installer. The update's signature is checked against the public key built into
+ * the app before anything is installed.
+ */
+export async function installUpdate(onProgress?: (percent: number | null) => void): Promise<"installing" | "unavailable"> {
+  if (!isTauri) return "unavailable";
+  let update: Awaited<ReturnType<typeof import("@tauri-apps/plugin-updater").check>>;
+  try { const { check } = await import("@tauri-apps/plugin-updater"); update = await check(); }
+  catch { return "unavailable"; }
+  if (!update) return "unavailable";
+  let total = 0, done = 0;
+  await update.downloadAndInstall((event) => {
+    if (event.event === "Started") total = event.data.contentLength ?? 0;
+    if (event.event === "Progress") { done += event.data.chunkLength; onProgress?.(total ? Math.min(100, Math.round((done / total) * 100)) : null); }
+  });
+  const { relaunch } = await import("@tauri-apps/plugin-process");
+  await relaunch();
+  return "installing";
+}

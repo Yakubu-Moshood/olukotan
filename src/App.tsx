@@ -6,8 +6,8 @@ import { ImportDialog } from "./components/ImportDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { HelpDialog } from "./components/dialogs/FileDialogs";
 import { googleDrive } from "./google-drive";
-import { appVersion, openExternal, platform } from "./platform";
-import { checkForUpdate, type UpdateInfo } from "./lib/updates";
+import { appVersion, openExternal, platform, installUpdate } from "./platform";
+import { checkForUpdate, updateNow, type UpdateInfo } from "./lib/updates";
 import { migrateProjectData, type AppSettings, type ProjectData, type ProjectPayload, type RecentProject } from "./types";
 import type { Stationery } from "./lib/stationery";
 import { synchroniseSceneMetadata } from "./lib/screenplay-production";
@@ -85,6 +85,7 @@ export default function App() {
 
   // Desktop: look for a newer installer once at start-up and offer it quietly.
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [updateStatus, setUpdateStatus] = useState("");
   useEffect(() => {
     void appVersion().then((version) => version ? checkForUpdate(version) : null).then(setUpdate).catch(() => undefined);
   }, []);
@@ -159,9 +160,13 @@ export default function App() {
   };
 
   const updateToast = update && <div className="update-toast" role="status">
-    <span>Olukotan {update.version} is available.</span>
-    <button className="primary" onClick={() => { void openExternal(update.downloadUrl); setUpdate(null); }}>Download</button>
-    <button className="secondary" onClick={() => setUpdate(null)}>Later</button>
+    <span>{updateStatus || `Olukotan ${update.version} is available.`}</span>
+    {!updateStatus && <><button className="primary" onClick={() => {
+      // Inside a project, save first: installing restarts the app.
+      const go = () => void updateNow(update, setUpdateStatus, { installUpdate, openExternal }).then((result) => { if (result === "downloaded") window.setTimeout(() => { setUpdate(null); setUpdateStatus(""); }, 6000); });
+      if (project && dirty) { void save().then(go); } else go();
+    }}>Update now</button>
+    <button className="secondary" onClick={() => setUpdate(null)}>Later</button></>}
   </div>;
 
   if (project) return <><Editor key={editorKey} project={project} joinCode={joinCode} settings={settings} recents={recents} initialView={startView}

@@ -4,6 +4,10 @@ name: Windows installer
 # - Feature branches (and manual runs on them): installer uploaded as an Actions artifact for testing only.
 # - main only: installer also published as a GitHub release. Installed copies of Olukotan read the
 #   latest release as their update feed, so nothing but main may publish there.
+# Self-updating (one-click "Update now"): when the repository has the secret TAURI_SIGNING_PRIVATE_KEY (and
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD if the key has one) and the variable TAURI_UPDATER_PUBKEY, the build includes the
+# updater with that public key and signs the installer; main then also publishes latest.json (version, installer URL,
+# signature) with the release. Without them the build is exactly as before and the app offers the installer download.
 on:
   push:
     branches: [main, feature/final-draft-parity]
@@ -51,13 +55,40 @@ jobs:
         run: npx vitest run
 
       - name: Build installer
-        run: npx tauri build --bundles nsis
+        id: build
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          if ($env:TAURI_SIGNING_PRIVATE_KEY -and $env:UPDATER_PUBKEY) {
+            $config = @{
+              bundle = @{ createUpdaterArtifacts = $true }
+              plugins = @{ updater = @{
+                pubkey = $env:UPDATER_PUBKEY.Trim()
+                endpoints = @("https://github.com/${{ github.repository }}/releases/latest/download/latest.json")
+                windows = @{ installMode = "passive" }
+              } }
+            } | ConvertTo-Json -Depth 6
+            Set-Content -Path updater.conf.json -Value $config -Encoding utf8NoBOM
+            npx tauri build --bundles nsis --config updater.conf.json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe.sig -ErrorAction SilentlyContinue)) { Write-Error "The installer wasn't signed for the updater."; exit 1 }
+            Write-Host "Signed for self-updating."
+          } else {
+            Write-Host "::notice::Updater key not set up (secret TAURI_SIGNING_PRIVATE_KEY, variable TAURI_UPDATER_PUBKEY), so this build can't update itself; it offers the installer download instead."
+            npx tauri build --bundles nsis
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: Olukotan-${{ steps.version.outputs.version }}-${{ github.ref_name == 'main' && 'release' || 'test' }}-windows-installer
-          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/nsis/*-setup.exe.sig
           if-no-files-found: error
           retention-days: 30
 
@@ -82,4 +113,29 @@ jobs:
           $version = "${{ needs.build.outputs.version }}"
           $installer = Get-ChildItem "installer/*-setup.exe" | Select-Object -First 1
           $notes = "Olukotan $version, built from ${{ github.ref_name }} ($($env:GITHUB_SHA.Substring(0,7))). Download the setup file below and run it to install or update. Your scripts are kept."
-          gh release create "v$version" $installer.FullName --repo "${{ github.repository }}" --title "Olukotan $version" --notes $notes --target $env:GITHUB_SHA --latest
+          $assets = @($installer.FullName)
+          $signature = Get-ChildItem "installer/*-setup.exe.sig" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($signature) {
+            try {
+              # The update feed read by installed copies (one-click Update now): version, installer URL and its signature.
+              $manifest = [ordered]@{
+                version = $version
+                notes = $notes
+                pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+                platforms = @{ "windows-x86_64" = [ordered]@{
+                  signature = (Get-Content $signature.FullName -Raw).Trim()
+                  url = "https://github.com/${{ github.repository }}/releases/download/v$version/$($installer.Name)"
+                } }
+              } | ConvertTo-Json -Depth 6
+              Set-Content -Path latest.json -Value $manifest -Encoding utf8NoBOM
+              $assets += (Resolve-Path latest.json).Path
+              $assets += $signature.FullName
+            } catch {
+              # Never block the release: without latest.json, installed copies simply offer the installer download.
+              Write-Host "::warning::Couldn't write latest.json ($_). Publishing the installer without the self-update feed."
+              $assets = @($installer.FullName)
+            }
+          } else {
+            Write-Host "::notice::No updater signature in this build, so no latest.json; installed copies will offer the download."
+          }
+          gh release create "v$version" @assets --repo "${{ github.repository }}" --title "Olukotan $version" --notes $notes --target $env:GITHUB_SHA --latest

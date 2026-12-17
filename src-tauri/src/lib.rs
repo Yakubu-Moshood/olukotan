@@ -117,7 +117,14 @@ fn open_external(url: String) -> AppResult<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            // Self-updating: only builds made by the release workflow with the signing key carry an updater config
+            // (public key + update feed). Any other build (local, test, or before the key is set up) skips it, and the
+            // app falls back to downloading the installer.
+            if app.config().plugins.0.contains_key("updater") {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             let data = match std::env::var_os("OLUKOTAN_APP_DATA_DIR") {
                 Some(path) => PathBuf::from(path),
                 None => app.path().app_data_dir()?,
