@@ -691,3 +691,20 @@
 .sw-pickbar label{display:inline-flex;align-items:center;gap:6px}.sw-pickbar select{padding:4px 6px;border-radius:6px;border:0}
 .sw-pickbar .secondary{display:inline-flex;align-items:center;gap:5px;padding:5px 10px}.sw-pickbar-hint{margin-left:auto;font-size:11.5px;opacity:.7}
 .sw-delete-list{margin:8px 0 0;padding-left:18px;font-size:13px;max-height:220px;overflow:auto}
+/* Home button at the start of the toolbar */
+.tool.tool-home{width:auto;display:inline-flex;align-items:center;gap:5px;padding:0 9px;font-size:12.5px;font-weight:600;color:#3a342c}
+/* Home: three project cards, the rest in "All projects" */
+.all-projects{margin-top:14px}
+.all-projects-toggle{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border:1px solid var(--line,#e2d8c9);border-radius:10px;background:#fff;font:inherit;font-weight:600;font-size:14px;cursor:pointer;color:#2b2722}
+.all-projects-toggle svg{transition:transform .15s}.all-projects-toggle svg.open{transform:rotate(180deg)}
+.all-projects-panel{margin-top:10px;background:#fff;border:1px solid var(--line,#e2d8c9);border-radius:12px;padding:10px}
+.all-projects-search{display:flex;align-items:center;gap:7px;padding:6px 10px;border:1px solid #e6ddcf;border-radius:8px;margin-bottom:6px;color:#8a7f72}
+.all-projects-search input{flex:1;border:0;outline:none;font:inherit;font-size:14px;background:none;color:#2b2722}
+.all-projects-panel ul{list-style:none;margin:0;padding:0;max-height:380px;overflow:auto}
+.project-row{display:flex;align-items:center;gap:6px;padding:6px 4px;border-top:1px solid #f0e9de}.project-row:first-child{border-top:0}
+.project-row-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;background:none;border:0;text-align:left;padding:4px 6px;border-radius:7px;cursor:pointer;font:inherit}
+.project-row-main:hover{background:#faf5ec}.project-row-main b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.project-row-main small{font-size:12px;color:#7a7065;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;text-transform:none}
+.row-action{flex:none;background:none;border:0;font:inherit;font-size:13px;font-weight:600;color:#a7462a;cursor:pointer;padding:4px 6px;border-radius:6px}.row-action:hover{background:#faf0e8}
+.all-projects-empty{color:#7a7065;font-size:13px;margin:6px 4px}
+@media (max-width: 640px){.project-row{flex-wrap:wrap}.project-row-main{flex-basis:100%}}
