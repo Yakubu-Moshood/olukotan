@@ -674,3 +674,9 @@
 .ai-provider{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:0;padding:0;margin:0 0 12px}.ai-provider legend{font-size:12px;font-weight:700;margin-bottom:6px}
 .ai-provider label{display:flex;gap:8px;align-items:flex-start;padding:10px;border:1px solid #ddd3c4;border-radius:9px;cursor:pointer;background:#fff}
 .ai-provider label.chosen{border-color:#c4542f;box-shadow:0 0 0 2px #c4542f22}.ai-provider span{display:flex;flex-direction:column;gap:2px}.ai-provider small{color:#7a7065;font-size:11.5px}
+.sw-keep-copy{align-items:flex-start;margin-top:10px;padding:10px;border:1px solid #e6d9c4;border-radius:8px;background:#fffaf0}.sw-keep-copy small{color:#7a7065}
+/* Dropping on the middle of a card swaps the two cards */
+.sw-card.drop-swap,.sw-note.drop-swap{outline:3px dashed #302f2e;outline-offset:2px}
+.sw-card.drop-swap::after,.sw-note.drop-swap::after{content:"⇄ Swap";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#302f2e;color:#fff;font-size:11px;font-weight:700;padding:3px 8px;border-radius:10px;pointer-events:none}
+.sw-card,.sw-note{position:relative}
+.ep-card.drop-swap{outline:3px dashed #302f2e;outline-offset:3px}.ep-card.drop-swap::before{content:"⇄ Swap";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2;background:#302f2e;color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:12px;pointer-events:none}
