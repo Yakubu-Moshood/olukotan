@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { defaultProjectData } from "../types";
-import { applySuggestions, askClaude, AiError, loadAiSettings, maskKey, parseSuggestions, saveAiSettings, scenePrompt } from "./ai-breakdown";
+import { activeSettings, applySuggestions, askAi, askClaude, AiError, loadAiConfig, loadAiSettings, maskKey, parseSuggestions, saveAiConfig, saveAiSettings, scenePrompt } from "./ai-breakdown";
 import { tagText } from "./breakdown";
 import { sceneIndex } from "./scene-index";
 import { synchroniseSceneMetadata } from "./screenplay-production";
@@ -49,7 +49,7 @@ describe("AI tag suggestions", () => {
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
     expect(loadAiSettings(storage)).toBeNull();
     saveAiSettings({ apiKey: " sk-ant-api03-abcdefgh1234 ", model: "" }, storage);
-    expect(loadAiSettings(storage)).toEqual({ apiKey: "sk-ant-api03-abcdefgh1234", model: "claude-sonnet-5-5" });
+    expect(loadAiSettings(storage)).toEqual({ provider: "anthropic", apiKey: "sk-ant-api03-abcdefgh1234", model: "claude-sonnet-5-5" });
     expect(maskKey("sk-ant-api03-abcdefgh1234")).toBe("sk-ant-…1234");
     saveAiSettings(null, storage); expect(loadAiSettings(storage)).toBeNull();
     // The project format has nowhere to put it.
@@ -67,5 +67,46 @@ describe("AI tag suggestions", () => {
     await expect(askClaude({ apiKey: "k", model: "m" }, "s", bad as unknown as typeof fetch)).rejects.toThrow(/wasn't accepted/u);
     const offline = vi.fn(async () => { throw new TypeError("Failed to fetch"); });
     await expect(askClaude({ apiKey: "k", model: "m" }, "s", offline as unknown as typeof fetch)).rejects.toBeInstanceOf(AiError);
+  });
+});
+
+describe("AI provider: Anthropic or OpenAI", () => {
+  const memory = () => { const data = new Map<string, string>(); return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k), data }; };
+
+  it("reads the older Anthropic-only settings, keeps both keys, and uses the chosen one", () => {
+    const storage = memory();
+    storage.setItem("olukotan-ai-settings", JSON.stringify({ apiKey: "sk-ant-old", model: "claude-haiku-5-5" }));
+    expect(loadAiSettings(storage)).toEqual({ provider: "anthropic", apiKey: "sk-ant-old", model: "claude-haiku-5-5" });
+    const config = loadAiConfig(storage);
+    saveAiConfig({ ...config, provider: "openai", openai: { apiKey: " sk-open ", model: "" } }, storage);
+    expect(loadAiSettings(storage)).toEqual({ provider: "openai", apiKey: "sk-open", model: "gpt-6.2-sol" });
+    expect(loadAiConfig(storage).anthropic?.apiKey).toBe("sk-ant-old");
+    // Chosen service without a key: not ready
+    saveAiConfig({ provider: "openai", anthropic: { apiKey: "sk-ant-old", model: "" } }, storage);
+    expect(loadAiSettings(storage)).toBeNull();
+    expect(activeSettings({ provider: "anthropic", anthropic: { apiKey: "k", model: "" } })?.model).toBe("claude-sonnet-5-5");
+    saveAiConfig(null, storage); expect(storage.data.size).toBe(0);
+  });
+
+  it("calls OpenAI's chat completions with the key as a bearer token and reads the reply text", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: "{\"ok\":true}" }, finish_reason: "stop" }] }), { status: 200 }));
+    const text = await askAi({ provider: "openai", apiKey: "sk-open", model: "gpt-6.2-sol" }, "Scene text", fetchImpl as unknown as typeof fetch, { system: "Be brief", maxTokens: 3000 });
+    expect(text).toBe("{\"ok\":true}");
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.openai.com/v1/chat/completions");
+    expect((init.headers as Record<string, string>).authorization).toBe("Bearer sk-open");
+    const body = JSON.parse(String(init.body));
+    expect(body).toMatchObject({ model: "gpt-6.2-sol", max_completion_tokens: 8000, messages: [{ role: "system", content: "Be brief" }, { role: "user", content: "Scene text" }] });
+    expect(JSON.stringify(init.headers)).not.toContain("anthropic");
+  });
+
+  it("explains no credit, a bad key, a cut-off answer and a blocked request", async () => {
+    const reply = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+    const openai = { provider: "openai" as const, apiKey: "k", model: "m" };
+    await expect(askAi(openai, "x", reply(429, { error: { message: "You exceeded your current quota", code: "insufficient_quota" } }))).rejects.toThrow(/OpenAI account has no credit/u);
+    await expect(askAi({ provider: "anthropic", apiKey: "k", model: "m" }, "x", reply(400, { error: { message: "Your credit balance is too low to access the Anthropic API." } }))).rejects.toThrow(/Anthropic account has no credit/u);
+    await expect(askAi(openai, "x", reply(401, { error: { message: "Incorrect API key" } }))).rejects.toThrow(/OpenAI API key wasn't accepted/u);
+    await expect(askAi(openai, "x", reply(200, { choices: [{ message: { content: "" }, finish_reason: "length" }] }))).rejects.toThrow(/ran out of room/u);
+    await expect(askAi(openai, "x", vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch)).rejects.toThrow(/Couldn't reach OpenAI/u);
   });
 });

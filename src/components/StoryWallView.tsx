@@ -38,7 +38,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
   wall?: StoryWall; rows: SceneRow[]; sceneText(row: SceneRow): string;
   /** Beats from the old Beat Board; they come onto the wall as sticky notes. */
   beats: Beat[];
-  /** The user's own Anthropic key (device only), for breaking a character's story into beats; null when not set up. */
+  /** The user's own AI key, Anthropic or OpenAI (device only), for breaking a character's story into beats; null when not set up. */
   aiSettings?: AiSettings | null; onAiSettings?(): void; title: string; onChange(wall: StoryWall): void; onJump(elementIndex: number): void; onNotice(text: string): void;
   onSaveText(name: string, text: string, kind: "md" | "json"): Promise<void>; readOnly?: boolean;
 }) {
@@ -468,15 +468,15 @@ function CharacterStoryDialog({ character, aiSettings, onAiSettings, onClose, on
       : <><button className="secondary" onClick={onClose}>Cancel</button><span style={{ flex: 1 }}/>
       <button className="secondary" disabled={!text.trim()} onClick={() => show(piecesByParagraph(text), false)}>Break down by paragraph</button>
       {aiSettings ? <button className="primary" disabled={!text.trim() || busy} onClick={() => void withAi()}><Sparkles size={15}/> {busy ? "Breaking it down…" : "Break into story beats (AI)"}</button>
-        : <button className="secondary" onClick={onAiSettings} title="Add your Anthropic API key to break stories into beats with AI">Set up AI…</button>}</>}>
+        : <button className="secondary" onClick={onAiSettings} title="Add your Anthropic or OpenAI API key to break stories into beats with AI">Set up AI…</button>}</>}>
     {!pieces ? <>
-      <p>Paste {character.name}'s story — backstory, arc, a character bible entry — or open a file. Then break it down: <b>by paragraph</b> keeps your words exactly; <b>story beats (AI)</b> has Claude split it into beats in the order they happen, using your own API key (only this text is sent).</p>
+      <p>Paste {character.name}'s story — backstory, arc, a character bible entry — or open a file. Then break it down: <b>by paragraph</b> keeps your words exactly; <b>story beats (AI)</b> has AI split it into beats in the order they happen, using your own Anthropic or OpenAI key (only this text is sent).</p>
       <div className="sw-story-source"><button type="button" className="secondary" onClick={() => file.current?.click()}><FileUp size={14}/> Open a file (.docx, .txt, .md)…</button>{filename && <span>{filename}</span>}</div>
       <textarea className="sw-story-text" aria-label={`${character.name}'s story`} rows={12} value={text} placeholder={`${character.name} grew up in…`} onChange={(event) => { setText(event.target.value); setPieces(null); }}/>
       <input ref={file} type="file" accept=".docx,.txt,.md,.markdown,text/plain,text/markdown" hidden onChange={(event) => void open(event.target.files?.[0])}/>
       {error && <p className="bd-ai-error">{error}</p>}
     </> : <>
-      <p><b>{pieces.length}</b> {pieces.length === 1 ? "piece" : "pieces"} {ai ? "from Claude (AI-written beats — check them)" : "from your text, kept exactly"}. Untick any you don't want.</p>
+      <p><b>{pieces.length}</b> {pieces.length === 1 ? "piece" : "pieces"} {ai ? "from the AI (AI-written beats — check them)" : "from your text, kept exactly"}. Untick any you don't want.</p>
       <div className="sw-two"><Field label="Add as"><select value={as} onChange={(event) => setAs(event.target.value as "notes" | "cards")}>
         <option value="notes">Sticky notes in Unassigned</option><option value="cards">{character.name}'s cards (on their timeline, in Unassigned)</option></select></Field></div>
       <ol className="sw-preview sw-story-pieces">{pieces.map((piece) => <li key={piece.id}><label className="sw-check">

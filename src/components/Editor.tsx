@@ -50,7 +50,7 @@ import { contactsCsv } from "../lib/contacts";
 import { shotListCsv } from "../lib/shots";
 import { buildBoard, scheduleCsv } from "../lib/schedule";
 import { AiSettingsDialog, TagDialog } from "./dialogs/BreakdownDialogs";
-import { applySuggestions, askClaude, loadAiSettings, parseSuggestions, saveAiSettings, scenePrompt, type AiSettings, type Suggestion as TagSuggestion } from "../lib/ai-breakdown";
+import { activeSettings, applySuggestions, askAi, loadAiConfig, loadAiSettings, parseSuggestions, saveAiConfig, scenePrompt, type AiSettings, type Suggestion as TagSuggestion } from "../lib/ai-breakdown";
 import { printPdf } from "../lib/print";
 import { appVersion, closeAppWindow, openExternal, platform, saveFileAs, setWindowTitle, toggleFullscreen } from "../platform";
 import type { Stationery } from "../lib/stationery";
@@ -532,7 +532,7 @@ export function Editor(props: EditorProps) {
   const suggestTags = async (sceneId: string): Promise<TagSuggestion[] | null> => {
     if (!aiSettings) { setDialog("aiSettings"); return null; }
     const scene = breakdownSheets.find((sheet) => sheet.scene.sceneId === sceneId)?.scene; if (!scene) return [];
-    return parseSuggestions(await askClaude(aiSettings, scenePrompt(document, scene, projectData)), document, scene);
+    return parseSuggestions(await askAi(aiSettings, scenePrompt(document, scene, projectData)), document, scene);
   };
   const acceptSuggestions = (accepted: TagSuggestion[]) => {
     // Only words still exactly where they were (the script may have changed while the AI was thinking).
@@ -910,7 +910,7 @@ export function Editor(props: EditorProps) {
         { id: "prod.breakdownView", label: "Breakdown Sheets", run: () => setView("breakdown") },
         { id: "prod.showTags", label: "Show Tags in Script", checked: showTags, run: () => setShowTags(!showTags) },
         { id: "prod.exportBreakdown", label: "Export Breakdown (CSV)…", run: () => void exportBreakdown() }, "separator",
-        { id: "prod.aiSettings", label: "AI Suggestions Settings…", run: () => setDialog("aiSettings") },
+        { id: "prod.aiSettings", label: "AI Settings (Anthropic or OpenAI)…", run: () => setDialog("aiSettings") },
       ] },
       { id: "prod.schedule", label: "Schedule", submenu: [
         { id: "prod.stripboard", label: "Stripboard", run: () => setView("stripboard") },
@@ -1129,8 +1129,8 @@ export function Editor(props: EditorProps) {
       <hr/>{active?.type === "scene-heading" && <button role="menuitem" onClick={() => { setContextMenu(null); editSceneNumber(); }}>Set Scene Number…</button>}{SELECTABLE_TYPES.map((type) => <button role="menuitem" key={type} onClick={() => changeType(type)}>{ELEMENT_LABELS[type]} <kbd>Ctrl+{Object.entries(SHORTCUT_TYPES).find(([, value]) => value === type)?.[0] ?? ""}</kbd></button>)}</div>}
     {paletteOpen && <div className="command-palette-backdrop" onMouseDown={() => setPaletteOpen(false)}><div className="command-palette" role="dialog" aria-label="Element command palette" onMouseDown={(event) => event.stopPropagation()}><h2>Change screenplay element</h2>{SELECTABLE_TYPES.map((type) => <button key={type} onClick={() => changeType(type)}><span>{ELEMENT_LABELS[type]}</span><kbd>Ctrl+{Object.entries(SHORTCUT_TYPES).find(([, value]) => value === type)?.[0] ?? ""}</kbd></button>)}</div></div>}
 
-    {dialog === "aiSettings" && <AiSettingsDialog settings={aiSettings} onClose={() => setDialog(null)}
-      onSave={(value) => { try { saveAiSettings(value); } catch { /* storage unavailable */ } setAiSettings(value); setDialog(null); setNotice(value ? "AI suggestions are ready. Open a breakdown sheet and press Suggest tags." : "API key removed from this device.", 3500); }}/>}
+    {dialog === "aiSettings" && <AiSettingsDialog config={(() => { try { return loadAiConfig(); } catch { return { provider: "anthropic" as const }; } })()} onClose={() => setDialog(null)}
+      onSave={(value) => { try { saveAiConfig(value); } catch { /* storage unavailable */ } const active = value ? activeSettings(value) : null; setAiSettings(active); setDialog(null); setNotice(active ? `AI is ready, using ${active.provider === "openai" ? "OpenAI" : "Anthropic"}. Use Suggest tags on a breakdown sheet, or Break into story beats on the Story Wall.` : "API keys removed from this device.", 4000); }}/>}
     {dialog === "tag" && tagTarget && <TagDialog text={tagTarget.text} items={breakdownItems(projectData)} onTag={applyTag} onClose={() => { setDialog(null); setTagTarget(null); }}/>}
     {dialog === "find" && <FindDialog elements={document.elements} initialQuery={findQuery} onFind={findFrom} onReplace={replaceCurrent} onReplaceAll={replaceEverywhere} onClose={() => setDialog(null)}/>}
     {dialog === "goto" && <GoToDialog pages={layout.pages.map((page) => page.label)} scenes={sceneRows} bookmarks={projectData.bookmarks ?? []} onPage={(label) => goToPage(layout.pages.findIndex((page) => page.label === label) + 1)} onScene={jumpToScene} onBookmark={goToBookmark} onClose={() => setDialog(null)}/>}

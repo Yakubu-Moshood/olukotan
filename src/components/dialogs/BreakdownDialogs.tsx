@@ -1,3 +1,4 @@
+import { DEFAULT_MODELS, maskKey, PROVIDER_NAMES, type AiConfig, type AiProvider } from "../../lib/ai-breakdown";
 import { useMemo, useState } from "react";
 import type { BreakdownItem } from "../../types";
 import { BREAKDOWN_CATEGORIES, type BreakdownCategoryId } from "../../lib/breakdown";
@@ -29,24 +30,40 @@ export function TagDialog({ text, items, initialCategory = "props", onTag, onClo
   </Modal>;
 }
 
-/** Production → Breakdown → AI Suggestions Settings: the user's own Anthropic API key, kept on this device only. */
-export function AiSettingsDialog({ settings, onSave, onClose }: {
-  settings: import("../../lib/ai-breakdown").AiSettings | null; onSave(settings: import("../../lib/ai-breakdown").AiSettings | null): void; onClose(): void;
+/** AI Settings: the user's own Anthropic and/or OpenAI key, kept on this device only, and which one to use. */
+export function AiSettingsDialog({ config, onSave, onClose }: {
+  config: AiConfig; onSave(config: AiConfig | null): void; onClose(): void;
 }) {
-  const [apiKey, setApiKey] = useState(settings?.apiKey ?? "");
-  const [model, setModel] = useState(settings?.model ?? "claude-sonnet-5-5");
-  return <Modal title="AI Suggestions" eyebrow="Production" onClose={onClose} width={560}
-    footer={<>{settings && <button className="secondary danger" onClick={() => onSave(null)}>Remove key</button>}<span style={{ flex: 1 }}/>
-      <button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!apiKey.trim()} onClick={() => onSave({ apiKey: apiKey.trim(), model: model.trim() })}>Save</button></>}>
-    <p className="hint">Breakdown sheets can suggest tags using Claude with your own Anthropic API key. When you press <b>Suggest tags</b>, that one scene's text is sent to Anthropic; nothing is sent otherwise, and nothing is tagged until you tick it.</p>
-    <form onSubmit={(event) => { event.preventDefault(); if (apiKey.trim()) onSave({ apiKey: apiKey.trim(), model: model.trim() }); }}>
-      <Field label="Anthropic API key" hint="Kept on this device only. It is never saved in the project, Google Drive, backups or exports. Add it separately on each device.">
-        <input type="password" autoComplete="off" spellCheck={false} value={apiKey} placeholder="sk-ant-…" onChange={(event) => setApiKey(event.target.value)}/>
-      </Field>
-      <Field label="Model" hint="claude-sonnet-5-5 is a good balance of quality and cost; claude-haiku-5-5 is cheaper and faster.">
-        <input list="ai-models" value={model} onChange={(event) => setModel(event.target.value)}/>
-      </Field>
-      <datalist id="ai-models"><option value="claude-sonnet-5-5"/><option value="claude-haiku-5-5"/><option value="claude-opus-5-5"/></datalist>
+  const [provider, setProvider] = useState<AiProvider>(config.provider);
+  const [keys, setKeys] = useState<Record<AiProvider, { apiKey: string; model: string }>>({
+    anthropic: { apiKey: config.anthropic?.apiKey ?? "", model: config.anthropic?.model ?? DEFAULT_MODELS.anthropic },
+    openai: { apiKey: config.openai?.apiKey ?? "", model: config.openai?.model ?? DEFAULT_MODELS.openai },
+  });
+  const edit = (which: AiProvider, change: Partial<{ apiKey: string; model: string }>) => setKeys((current) => ({ ...current, [which]: { ...current[which], ...change } }));
+  const ready = Boolean(keys[provider].apiKey.trim());
+  const save = () => { if (ready) onSave({ provider, anthropic: keys.anthropic, openai: keys.openai }); };
+  const hadKey = Boolean(config.anthropic || config.openai);
+  return <Modal title="AI Settings" eyebrow="Your own AI key" onClose={onClose} width={600}
+    footer={<>{hadKey && <button className="secondary danger" onClick={() => onSave(null)}>Remove all keys</button>}<span style={{ flex: 1 }}/>
+      <button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!ready} onClick={save}>Save</button></>}>
+    <p className="hint">Tag suggestions and story beats use your own AI account. Text is sent only when you press <b>Suggest tags</b> or <b>Break into story beats</b>: just that scene or story goes to the service you choose. Nothing is added until you tick it.</p>
+    <form onSubmit={(event) => { event.preventDefault(); save(); }}>
+      <fieldset className="ai-provider"><legend>Use</legend>
+        {(["anthropic", "openai"] as AiProvider[]).map((which) => <label key={which} className={provider === which ? "chosen" : ""}>
+          <input type="radio" name="ai-provider" checked={provider === which} onChange={() => setProvider(which)}/>
+          <span><b>{PROVIDER_NAMES[which]}</b><small>{keys[which].apiKey.trim() ? `Key added (${maskKey(keys[which].apiKey.trim())})` : "No key yet"}</small></span>
+        </label>)}
+      </fieldset>
+      {(["anthropic", "openai"] as AiProvider[]).filter((which) => which === provider).map((which) => <div key={which}>
+        <Field label={`${which === "openai" ? "OpenAI" : "Anthropic"} API key`} hint={`Kept on this device only, never in the project, Google Drive, backups or exports. Get one at ${which === "openai" ? "platform.openai.com" : "console.anthropic.com"}; the account needs credit.`}>
+          <input type="password" autoComplete="off" spellCheck={false} value={keys[which].apiKey} placeholder={which === "openai" ? "sk-…" : "sk-ant-…"} onChange={(event) => edit(which, { apiKey: event.target.value })}/>
+        </Field>
+        <Field label="Model" hint={which === "openai" ? "gpt-6.2-sol is a good everyday choice; gpt-6.2-astra is stronger but costs more." : "claude-sonnet-5-5 is a good balance of quality and cost; claude-haiku-5-5 is cheaper and faster."}>
+          <input list={`ai-models-${which}`} value={keys[which].model} onChange={(event) => edit(which, { model: event.target.value })}/>
+        </Field>
+        <datalist id={`ai-models-${which}`}>{(which === "openai" ? ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-luna"] : ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"]).map((model) => <option key={model} value={model}/>)}</datalist>
+        {keys[which].apiKey && <button type="button" className="link-button" onClick={() => edit(which, { apiKey: "" })}>Remove this key</button>}
+      </div>)}
     </form>
   </Modal>;
 }

@@ -1,10 +1,10 @@
 import type { StoryWall, StoryWallCard } from "../types";
-import { askClaude, type AiSettings } from "./ai-breakdown";
+import { askAi, type AiSettings } from "./ai-breakdown";
 import { addCard, addNote, bestSplit, chronologyFor, NOTE_COLOURS, splitEntries } from "./story-wall";
 
 /**
  * Import a character's already-written story into Story Wall and break it into pieces: by paragraph (the writer's own
- * words, kept exactly) or into story beats with AI (the user's own Anthropic key; only this text is sent). The pieces go to
+ * words, kept exactly) or into story beats with AI (the user's own Anthropic or OpenAI key; only this text is sent). The pieces go to
  * Unassigned as sticky notes (default) or as cards on the character's timeline, in one undoable step.
  */
 
@@ -22,7 +22,7 @@ Give each beat a short title (2–6 words). Choose the movement it belongs to fr
 Reply with JSON only, no other text: {"beats":[{"title":"...","text":"...","movement":"..."}]}`;
 
 export async function piecesWithAi(settings: AiSettings, characterName: string, movements: string[], text: string, fetchImpl: typeof fetch = fetch): Promise<StoryPiece[]> {
-  const reply = await askClaude(settings, `Character: ${characterName}\n\nThe character's story:\n${text}`, fetchImpl, { system: AI_SYSTEM(movements), maxTokens: 6000 });
+  const reply = await askAi(settings, `Character: ${characterName}\n\nThe character's story:\n${text}`, fetchImpl, { system: AI_SYSTEM(movements), maxTokens: 6000 });
   return parseAiBeats(reply, movements);
 }
 
