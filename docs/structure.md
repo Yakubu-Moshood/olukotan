@@ -2,7 +2,7 @@
 
 *Find the shape of your story.*
 
-Structure is step 4 of the flow: **Story Idea → Profolio → World → Structure → Story Wall → Pitch Pack**. The writer picks or makes a structure and writes each story beat in their own words. Olukotan explains what each beat does and asks guiding questions; it never writes beats, assigns scenes or moves cards.
+Structure is step 4 of the flow: **Story Idea → Profolio → World → Structure → Story Wall → Script → Pitch Pack**. The writer picks or makes a structure and writes each story beat in their own words. Olukotan explains what each beat does and asks guiding questions; it never writes beats, assigns scenes or moves cards.
 
 ## Where it lives
 
