@@ -2,13 +2,13 @@
 
 *Get it ready to send.*
 
-Pitch Pack is step 5: **Story Idea → Profolio → Structure → Story Wall → Pitch Pack**, alongside the script. It holds the documents a writer sends out. Every document starts from the writer's own words in the earlier stages and is edited here. Missing pieces are flagged, never filled.
+Pitch Pack is step 6: **Story Idea → Profolio → World → Structure → Story Wall → Pitch Pack**, alongside the script. It holds the documents a writer sends out. Every document starts from the writer's own words in the earlier stages and is edited here. Missing pieces are flagged, never filled.
 
 ## Where it lives
 
 - Per project, in `ProjectData.pitch` (`src/types.ts`). It saves locally and to Google Drive. Images are shrunk to at most 1600 px, with up to 12 per pitch.
 - Logic: `src/lib/pitch.ts`. Screen: `src/components/PitchView.tsx`.
-- Entry points: home → 5 Pitch Pack, and View → Pitch Pack.
+- Entry points: home → 6 Pitch Pack, and View → Pitch Pack.
 
 ## Tabs
 

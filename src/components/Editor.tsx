@@ -50,6 +50,8 @@ import { ProfolioView } from "./ProfolioView";
 import { StoryIdeaView } from "./StoryIdeaView";
 import { StructureView } from "./StructureView";
 import { PitchView } from "./PitchView";
+import { WorldView } from "./WorldView";
+import { headingSuggestions } from "../lib/world";
 import { addNamesToProfolio } from "../lib/story-idea";
 import { emptyProfolio } from "../lib/profolio";
 import { isNote, noteAsBeat } from "../lib/story-wall";
@@ -90,7 +92,7 @@ export interface EditorProps {
   onExported(entry: { format: ExportFormat; path: string; exportedAt: string }): void;
   settings?: AppSettings; onSettingsChange?(settings: AppSettings): Promise<void> | void; recents?: RecentProject[];
   /** The view the project opens in (the home screen can open a project straight on its Story Wall). */
-  initialView?: "script" | "storywall" | "profolio" | "idea" | "structure" | "pitch";
+  initialView?: "script" | "storywall" | "profolio" | "idea" | "structure" | "pitch" | "world";
   onNew?(): void; onNewFromTemplate?(template: Stationery): void; onOpen?(): void; onOpenRecent?(path: string): void;
   onSaveAs?(title: string, folder: string, screenplay: string, projectData: ProjectData): Promise<void>; onRevert?(): void; onExit?(): void;
   onJoinSession?(code: string): void; joinCode?: string;
@@ -114,7 +116,7 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall" | "profolio" | "idea" | "structure" | "pitch">(props.initialView ?? "script");
+  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall" | "profolio" | "idea" | "structure" | "pitch" | "world">(props.initialView ?? "script");
   // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
   const [showTags, setShowTags] = useState(true);
   const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);
@@ -222,7 +224,7 @@ export function Editor(props: EditorProps) {
 
   const active = document.elements[activeIndex] ?? document.elements[0];
   const knownCharacters = useMemo(() => [...new Set([...collectKnownCharacters(document.elements), ...(projectData.smartType?.characters ?? [])])], [document.elements, projectData.smartType]);
-  const sceneLocations = useMemo(() => [...new Set([...collectSceneLocations(document.elements), ...(projectData.smartType?.locations ?? [])])], [document.elements, projectData.smartType]);
+  const sceneLocations = useMemo(() => [...new Set([...collectSceneLocations(document.elements), ...(projectData.smartType?.locations ?? []), ...headingSuggestions(projectData.world)])], [document.elements, projectData.smartType, projectData.world]);
   const fountain = useMemo(() => serializeFountain(document), [document]);
   const deferredDocument = useDeferredValue(document);
   const specs = useMemo(() => elementSpecs(projectData), [projectData]);
@@ -882,6 +884,7 @@ export function Editor(props: EditorProps) {
       { id: "view.cards", label: "Index Cards", checked: view === "cards", run: () => setView("cards") },
       { id: "view.idea", label: "Story Idea", checked: view === "idea", run: () => setView("idea") },
       { id: "view.profolio", label: "Profolio (Character Bible)", checked: view === "profolio", run: () => setView("profolio") },
+      { id: "view.world", label: "World", checked: view === "world", run: () => setView("world") },
       { id: "view.structure", label: "Structure", checked: view === "structure", run: () => setView("structure") },
       { id: "view.storywall", label: "Story Wall", checked: view === "storywall", run: () => setView("storywall") },
       { id: "view.pitch", label: "Pitch Pack", checked: view === "pitch", run: () => setView("pitch") },
@@ -1168,6 +1171,9 @@ export function Editor(props: EditorProps) {
             if (names.length) { const { profolio, added } = addNamesToProfolio(projectData.profolio ?? emptyProfolio(), names); if (added.length) { commitData({ ...projectData, profolio }, false); setNotice(`${added.length} ${added.length === 1 ? "character" : "characters"} added to Profolio.`, 4000); } }
             setView("profolio");
           }}/>}
+        {view === "world" && <WorldView world={projectData.world} elements={document.elements} wall={projectData.storyWall} genre={projectData.idea?.genre ?? ""}
+          isSeries={projectData.structure?.mode === "series" || Boolean(projectData.storyWall?.containers.some((item) => item.kind === "episode"))} readOnly={project.readOnly}
+          onChange={(world) => commitData({ ...projectData, world }, false)} onJump={(index) => { setView("script"); focusElement(index); }} onOpenWall={() => setView("storywall")} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "pitch" && <PitchView data={projectData} projectTitle={project.manifest.title} readOnly={project.readOnly} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")}
           onChange={(pitch) => commitData({ ...projectData, pitch }, false)} onOpenProfolio={() => setView("profolio")} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "structure" && <StructureView structure={projectData.structure} wall={projectData.storyWall} genre={projectData.idea?.genre ?? ""} logline={projectData.idea?.logline ?? ""}
