@@ -198,6 +198,12 @@ export interface ProjectData {
   structure?: StoryStructure;
   /** Pitch Pack: one-sheet, synopsis, treatment and pitch deck, built from the writer's own words. */
   pitch?: PitchPack;
+  /** Named drafts: whole-project snapshots the writer saved (newest last). */
+  drafts?: ProjectDraft[];
+  /** The draft the writer is working on (the last saved or restored). */
+  currentDraftId?: string;
+  /** Put the draft name and date on the title page when saving a draft (default on). */
+  draftOnTitlePage?: boolean;
   profolio?: Profolio;
   productionSnapshots: { createdAt: string; reason: string; screenplay: string }[];
 }
@@ -343,6 +349,9 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     ...(value?.idea && typeof value.idea.dump === "string" ? { idea: value.idea } : {}),
     ...(value?.structure && value.structure.film && Array.isArray(value.structure.film.beats) ? { structure: value.structure } : {}),
     ...(value?.pitch && Array.isArray(value.pitch.comps) && Array.isArray(value.pitch.images) ? { pitch: value.pitch } : {}),
+    ...(Array.isArray(value?.drafts) ? { drafts: value.drafts.filter((item: ProjectDraft) => item && typeof item.screenplay === "string" && typeof item.data === "string") } : {}),
+    ...(typeof value?.currentDraftId === "string" ? { currentDraftId: value.currentDraftId } : {}),
+    ...(typeof value?.draftOnTitlePage === "boolean" ? { draftOnTitlePage: value.draftOnTitlePage } : {}),
     ...(["elementStyles", "font", "headerFooter", "moresContinueds", "smartType", "macros", "bookmarks", "voices", "customWords", "pageLayout"] as const)
       .reduce((out, key) => (value && value[key] !== undefined ? { ...out, [key]: value[key] } : out), {} as Partial<ProjectData>),
     productionSnapshots: Array.isArray(value?.productionSnapshots) ? value.productionSnapshots : [],
@@ -486,3 +495,9 @@ export interface PitchPack {
   deckSkip: string[];
   updatedAt: string;
 }
+
+/**
+ * A named draft: the whole project as it was (script as Fountain text, everything else as JSON). Pictures are left out
+ * to keep the project small; restoring keeps the current ones.
+ */
+export interface ProjectDraft { id: string; name: string; note: string; createdAt: string; screenplay: string; data: string; pages: number; words: number }

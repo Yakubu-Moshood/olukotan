@@ -159,9 +159,14 @@ export function FormatAssistantDialog({ elements, onGo, onFix, onClose }: { elem
 }
 
 /** Tools → ScriptCompare…: compare with another draft; optionally mark differences as revised. */
-export function ScriptCompareDialog({ elements, onGo, onMarkRevised, onClose }: { elements: ScreenplayElement[]; onGo(index: number): void; onMarkRevised(indices: number[]): void; onClose(): void }) {
-  const [diff, setDiff] = useState<DiffEntry[] | null>(null);
-  const [name, setName] = useState("");
+export function ScriptCompareDialog({ elements, against, onGo, onMarkRevised, onClose }: {
+  elements: ScreenplayElement[];
+  /** Compare with this (e.g. a saved draft) straight away, instead of choosing a file. */
+  against?: { name: string; elements: ScreenplayElement[] };
+  onGo(index: number): void; onMarkRevised(indices: number[]): void; onClose(): void;
+}) {
+  const [diff, setDiff] = useState<DiffEntry[] | null>(() => against ? compareScripts(elements, against.elements) : null);
+  const [name, setName] = useState(against?.name ?? "");
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const load = async (file?: File) => { if (!file) return; setError(""); try { const preview = await importScreenplayBytes(file.name, new Uint8Array(await file.arrayBuffer())); setName(file.name); setDiff(compareScripts(elements, preview.document.elements)); } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } };
