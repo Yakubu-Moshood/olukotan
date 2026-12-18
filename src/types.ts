@@ -195,6 +195,8 @@ export interface ProjectData {
   /** Story Idea: the first stage, before Profolio. The writer's idea in prose, however messy, plus an optional synopsis. */
   idea?: StoryIdea;
   /** Structure: the story's shape (beat sheet), between Profolio and the Story Wall. */
+  /** World: locations, rules, history, glossary and the story so far (between Profolio and Structure). */
+  world?: StoryWorld;
   structure?: StoryStructure;
   /** Pitch Pack: one-sheet, synopsis, treatment and pitch deck, built from the writer's own words. */
   pitch?: PitchPack;
@@ -348,6 +350,7 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     ...(value?.profolio && Array.isArray(value.profolio.characters) ? { profolio: value.profolio } : {}),
     ...(value?.idea && typeof value.idea.dump === "string" ? { idea: value.idea } : {}),
     ...(value?.structure && value.structure.film && Array.isArray(value.structure.film.beats) ? { structure: value.structure } : {}),
+    ...(value?.world && Array.isArray(value.world.locations) && Array.isArray(value.world.rules) ? { world: value.world } : {}),
     ...(value?.pitch && Array.isArray(value.pitch.comps) && Array.isArray(value.pitch.images) ? { pitch: value.pitch } : {}),
     ...(Array.isArray(value?.drafts) ? { drafts: value.drafts.filter((item: ProjectDraft) => item && typeof item.screenplay === "string" && typeof item.data === "string") } : {}),
     ...(typeof value?.currentDraftId === "string" ? { currentDraftId: value.currentDraftId } : {}),
@@ -501,3 +504,20 @@ export interface PitchPack {
  * to keep the project small; restoring keeps the current ones.
  */
 export interface ProjectDraft { id: string; name: string; note: string; createdAt: string; screenplay: string; data: string; pages: number; words: number }
+
+export interface WorldLocation { id: string; name: string; setting: "" | "INT" | "EXT" | "INT/EXT"; description: string; picture?: string; notes: string }
+export interface WorldRule { id: string; rule: string; broken: string }
+export interface GlossaryTerm { id: string; term: string; language: string; meaning: string; pronunciation: string }
+export interface WorldTimelineEvent { id: string; when: string; what: string }
+export interface StoryWorld {
+  schemaVersion: 1;
+  locations: WorldLocation[]; rules: WorldRule[];
+  /** Backstory as prose, plus an optional simple timeline. */
+  history: string; timeline: WorldTimelineEvent[];
+  glossary: GlossaryTerm[];
+  /** "Story so far" recaps for later seasons. */
+  storySoFar: { id: string; season: string; text: string }[];
+  /** The welcome and Start here checklist were closed; gentle flags were switched off. */
+  welcomeClosed?: boolean; flagsOff?: boolean;
+  updatedAt: string;
+}

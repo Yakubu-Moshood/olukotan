@@ -2,13 +2,13 @@
 
 *Find the shape of your story.*
 
-Structure is step 3 of the flow: **Story Idea → Profolio → Structure → Story Wall → Script**. The writer picks or makes a structure and writes each story beat in their own words. Olukotan explains what each beat does and asks guiding questions; it never writes beats, assigns scenes or moves cards.
+Structure is step 4 of the flow: **Story Idea → Profolio → World → Structure → Story Wall → Pitch Pack**. The writer picks or makes a structure and writes each story beat in their own words. Olukotan explains what each beat does and asks guiding questions; it never writes beats, assigns scenes or moves cards.
 
 ## Where it lives
 
 - Per project, in `ProjectData.structure` (`src/types.ts`). It saves locally and to Google Drive with the rest of the project.
 - Templates: `src/lib/structure-templates.ts`. Logic: `src/lib/structure.ts`. Screen: `src/components/StructureView.tsx`.
-- Entry points: home → "Start a story, step by step" → 3 Structure, and View → Structure.
+- Entry points: home → "Start a story, step by step" → 4 Structure, and View → Structure.
 
 ## What's in it
 
