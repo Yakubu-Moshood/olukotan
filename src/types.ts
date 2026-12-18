@@ -194,6 +194,8 @@ export interface ProjectData {
   /** Profolio (Character Bible): the cast's character profiles, built before the Story Wall and the script. */
   /** Story Idea: the first stage, before Profolio. The writer's idea in prose, however messy, plus an optional synopsis. */
   idea?: StoryIdea;
+  /** Structure: the story's shape (beat sheet), between Profolio and the Story Wall. */
+  structure?: StoryStructure;
   profolio?: Profolio;
   productionSnapshots: { createdAt: string; reason: string; screenplay: string }[];
 }
@@ -240,6 +242,8 @@ export interface StoryWallCard {
     characterId?: string; ai?: boolean };
   /** For a shared scene: the ids of the source cards it combines (both are kept). */
   sharedFrom?: string[];
+  /** Optional: the Structure story beat this card serves. Set only by the writer. */
+  beatId?: string;
 }
 /** Placements in presentation order. A card with no placement is unassigned. */
 /**
@@ -335,6 +339,7 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     ...(value?.storyWall && Array.isArray(value.storyWall.cards) && Array.isArray(value.storyWall.arrangements) ? { storyWall: value.storyWall } : {}),
     ...(value?.profolio && Array.isArray(value.profolio.characters) ? { profolio: value.profolio } : {}),
     ...(value?.idea && typeof value.idea.dump === "string" ? { idea: value.idea } : {}),
+    ...(value?.structure && value.structure.film && Array.isArray(value.structure.film.beats) ? { structure: value.structure } : {}),
     ...(["elementStyles", "font", "headerFooter", "moresContinueds", "smartType", "macros", "bookmarks", "voices", "customWords", "pageLayout"] as const)
       .reduce((out, key) => (value && value[key] !== undefined ? { ...out, [key]: value[key] } : out), {} as Partial<ProjectData>),
     productionSnapshots: Array.isArray(value?.productionSnapshots) ? value.productionSnapshots : [],
@@ -436,5 +441,26 @@ export interface StoryIdea {
   /** The tidier telling, written by the writer when ready. */
   synopsis: string;
   workingTitle: string; logline: string; genre: string; setting: string; themes: string;
+  updatedAt: string;
+}
+
+/** One story beat in the writer's structure. `what` and `questions` come from the template; `text` is the writer's. */
+export interface StructureBeat { id: string; key?: string; title: string; what: string; questions: string[]; group?: string; at?: number; text: string }
+export interface StructureOutline {
+  templateId: string; templateName: string; beats: StructureBeat[];
+  /** Beats kept from an earlier structure that didn't fit the new one. Nothing the writer wrote is lost. */
+  leftovers: StructureBeat[];
+}
+export interface StructureEpisode { id: string; label: string; outline: StructureOutline }
+export interface StoryStructure {
+  schemaVersion: 1;
+  mode: "film" | "series";
+  film: StructureOutline;
+  season: StructureOutline;
+  /** Template each new episode starts from. */
+  episodeTemplateId: string;
+  episodes: StructureEpisode[];
+  /** Page or time targets, off by default so a first draft isn't written to the clock. */
+  showTargets: boolean; targetUnit: "pages" | "minutes"; length: number; episodeLength: number;
   updatedAt: string;
 }

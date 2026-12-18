@@ -12,12 +12,13 @@ import {
   addNewCard,
   deleteCards, placeCards,
 } from "../lib/story-wall";
-import type { ProfolioCharacter, Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
+import type { StoryStructure, ProfolioCharacter, Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
 import { Field, Modal } from "./dialogs/Modal";
 import { docxPlainText } from "../lib/docx-import";
 import { addStoryPieces, piecesByParagraph, piecesWithAi, type StoryPiece } from "../lib/character-story";
 import type { AiSettings } from "../lib/ai-breakdown";
 import { styledChars } from "../lib/pagination";
+import { beatChoices, beatTitle } from "../lib/structure";
 import { RichTextArea } from "./RichTextArea";
 import { EpisodeView } from "./EpisodeView";
 
@@ -40,7 +41,9 @@ type Dialog =
  * View → Story Wall: character-led scene cards on episode or act columns. The wall is saved inside the
  * project (projectData.storyWall) through onChange; the demo wall lives only in this component.
  */
-export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings, onAiSettings, title, onChange, onJump, onNotice, onSaveText, readOnly, profolioCast }: {
+export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings, onAiSettings, title, onChange, onJump, onNotice, onSaveText, readOnly, profolioCast, structure }: {
+  /** The Structure stage, for the optional story beat tag on cards. */
+  structure?: StoryStructure;
   /** Characters built in Profolio (Character Bible); offered when adding a character to the wall. Only their names, roles and colours are used. */
   profolioCast?: ProfolioCharacter[];
   wall?: StoryWall; rows: SceneRow[]; sceneText(row: SceneRow): string;
@@ -58,6 +61,8 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
   const [selected, setSelected] = useState<string | null>(null);
   // Per-device view choices (never stored in the project): story references beside scene numbers, and each column's card size.
   const [showRefs, setShowRefs] = useState(() => { try { return localStorage.getItem("olukotan-storywall-refs") === "shown"; } catch { return false; } });
+  const [showBeats, setShowBeats] = useState(() => { try { return localStorage.getItem("olukotan-storywall-beats") !== "hidden"; } catch { return true; } });
+  const toggleBeats = () => setShowBeats((shown) => { try { localStorage.setItem("olukotan-storywall-beats", shown ? "hidden" : "shown"); } catch { /* still toggles */ } return !shown; });
   const toggleRefs = () => setShowRefs((shown) => { try { localStorage.setItem("olukotan-storywall-refs", shown ? "hidden" : "shown"); } catch { /* still toggles */ } return !shown; });
   const [sizes, setSizes] = useState<Record<string, CardSize>>(() => { try { return JSON.parse(localStorage.getItem("olukotan-storywall-sizes") ?? "{}") as Record<string, CardSize>; } catch { return {}; } });
   const setSize = (key: string, size: CardSize) => setSizes((current) => { const next = { ...current, [key]: size }; if (size === "full") delete next[key]; try { localStorage.setItem("olukotan-storywall-sizes", JSON.stringify(next)); } catch { /* this session only */ } return next; });
@@ -253,7 +258,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
       <h4>{item.shortTitle || "Untitled scene"}</h4>
       {item.heading && item.heading !== item.shortTitle && <p className="sw-heading">{item.heading}</p>}
       <p className="sw-desc">{item.description ? <FormattedText text={item.description}/> : "No description yet."}</p>
-      <div className="sw-meta">{people.map((person) => <span key={person.id} className="sw-pill"><i style={{ background: person.color }}/>{person.name}</span>)}{item.sharedFrom?.length ? <span className="sw-pill">Shared scene</span> : null}{item.source?.mode === "B" ? <span className="sw-pill" title={`Imported from ${item.source.filename}`}>Imported</span> : null}{item.source?.sceneId ? <span className="sw-pill">In script</span> : null}</div>
+      <div className="sw-meta">{people.map((person) => <span key={person.id} className="sw-pill"><i style={{ background: person.color }}/>{person.name}</span>)}{item.sharedFrom?.length ? <span className="sw-pill">Shared scene</span> : null}{showBeats && item.beatId && beatTitle(structure, item.beatId) ? <span className="sw-pill sw-beat-pill" title="Story beat (Structure)">◆ {beatTitle(structure, item.beatId)}</span> : null}{item.source?.mode === "B" ? <span className="sw-pill" title={`Imported from ${item.source.filename}`}>Imported</span> : null}{item.source?.sceneId ? <span className="sw-pill">In script</span> : null}</div>
     </article>;
   };
 
@@ -318,6 +323,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
             </>}
             <button className="sw-mini" disabled={wall.arrangements.length < 2} onClick={() => setDialog({ kind: "compare" })}><Columns2 size={13}/> Compare</button>
             {editable && <button className="sw-mini" disabled={!activeArrangement(wall).placements.length} title="Send every card in every episode back to Unassigned" onClick={() => setDialog({ kind: "reset-all" })}><RotateCcw size={13}/> Reset all…</button>}
+            {wall.cards.some((item) => item.beatId) && <label className="sw-switch" title="Show the Structure story beat each card is tagged with"><input type="checkbox" role="switch" checked={showBeats} onChange={toggleBeats}/><span aria-hidden="true"/>Story beats</label>}
             {hasScenes(wall) && <label className="sw-switch" title="Show each scene's story breakdown reference (JOCHEBED-01) beside its scene number"><input type="checkbox" role="switch" checked={showRefs} onChange={toggleRefs}/><span aria-hidden="true"/>Story numbers</label>}
           </div>}</div>
           {view === "wall" && editable && <button className="secondary" onClick={() => setDialog({ kind: "container", name: `${wall.containers[0]?.kind === "act" ? "Act" : "Episode"} ${wall.containers.length + 1}` })}><Plus size={14}/> Add {wall.containers[0]?.kind === "act" ? "act" : "episode"}</button>}
@@ -366,7 +372,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
           <label>Zoom <input type="range" min={70} max={120} value={zoom} onChange={(event) => setZoom(Number(event.target.value))}/> {zoom}%</label></div>
       </section>
       {card && isNote(card) && <NoteDetails key={card.id} wall={wall} card={card} editable={editable} onClose={() => setSelected(null)} onCommit={commit} onDelete={() => setDialog({ kind: "delete", card })}/>}
-      {card && !isNote(card) && <CardDetails key={card.id} wall={wall} card={card} rows={rows} editable={editable} onClose={() => setSelected(null)} onCommit={commit} onJump={onJump}
+      {card && !isNote(card) && <CardDetails key={card.id} wall={wall} card={card} structure={structure} rows={rows} editable={editable} onClose={() => setSelected(null)} onCommit={commit} onJump={onJump}
         onCombine={() => setDialog({ kind: "combine", card })} onDelete={() => setDialog({ kind: "delete", card })} onNote={(place) => newNote(place)}/>}
     </div>
     <input ref={importInput} type="file" accept=".docx,.pdf,.txt,.md,.markdown,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={(event) => void openImport(event.target.files?.[0])}/>
@@ -447,7 +453,8 @@ function WallSetup({ title, rows, sceneText, beats, readOnly, onCreate, onDemo }
   </section>;
 }
 
-function CardDetails({ wall, card, rows, editable, onClose, onCommit, onJump, onCombine, onDelete, onNote }: {
+function CardDetails({ wall, card, rows, structure, editable, onClose, onCommit, onJump, onCombine, onDelete, onNote }: {
+  structure?: StoryStructure;
   wall: StoryWall; card: StoryWallCard; rows: SceneRow[]; editable: boolean; onClose(): void; onCommit(wall: StoryWall): void; onJump(index: number): void; onCombine(): void; onDelete(): void;
   onNote(place: { before?: string; after?: string }): void;
 }) {
@@ -475,6 +482,9 @@ function CardDetails({ wall, card, rows, editable, onClose, onCommit, onJump, on
         <label>Status<select value={card.status} disabled={!editable} onChange={(event) => onCommit(updateCard(wall, card.id, { status: event.target.value as StoryCardStatus }))}>{STATUSES.map((item) => <option key={item}>{item}</option>)}</select></label>
         <label>{wall.containers[0]?.kind === "act" ? "Act" : "Episode"}<select value={placement?.containerId ?? ""} disabled={!editable} onChange={(event) => onCommit(placeCard(wall, card.id, event.target.value || null))}><option value="">Unassigned</option>{wall.containers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       </div>
+      {beatChoices(structure).length > 0 && <label>Story beat <small className="sw-format-hint">optional · from Structure</small><select value={card.beatId ?? ""} disabled={!editable} onChange={(event) => onCommit(updateCard(wall, card.id, { beatId: event.target.value || undefined }))}>
+        <option value="">None</option>{beatChoices(structure).map((group) => <optgroup key={group.label} label={group.label}>{group.beats.map((beat) => <option key={beat.id} value={beat.id}>{beat.title}</option>)}</optgroup>)}
+        {card.beatId && !beatChoices(structure).some((group) => group.beats.some((beat) => beat.id === card.beatId)) && <option value={card.beatId}>{beatTitle(structure, card.beatId) ?? "Removed beat"}</option>}</select></label>}
       {placement && <SceneNumberField key={`${card.id}:${placement.containerId}:${placement.scene ?? ""}`} wall={wall} cardId={card.id} containerId={placement.containerId} scene={placement.scene} editable={editable} onCommit={onCommit}/>}
       {placement && editable && <div className="sw-order"><span>Order in {wall.containers.find((item) => item.id === placement.containerId)?.name}: {at + 1} of {siblings.length}</span>
         <button type="button" className="icon-button" aria-label="Move earlier" disabled={at <= 0} onClick={() => onCommit(placeCard(wall, card.id, placement.containerId, siblings[at - 1].id))}><ArrowUp size={14}/></button>
