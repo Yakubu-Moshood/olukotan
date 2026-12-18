@@ -790,12 +790,12 @@
 .si-gaps{margin-top:18px;border-top:1px solid var(--line);padding-top:4px}.si-gap-list{margin-top:10px}
 @media(max-width:900px){.si-body.with-questions{grid-template-columns:1fr;grid-template-rows:1fr auto}.si-questions{border-left:0;border-top:1px solid var(--line);max-height:40vh}.si-synopsis.with-reference{grid-template-columns:1fr}.si-reference{position:static;max-height:30vh}.si-page{padding:14px}.si-tabs{margin-left:0}}
 .stage-flow{padding:28px 8vw 0}.stage-flow h3{margin:0 0 10px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
-.stage-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:14px;counter-reset:stage}
+.stage-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:14px;counter-reset:stage}
 .stage-grid .quick-card{position:relative}
 .stage-grid .quick-card:not(:last-child)::after{content:"→";position:absolute;right:-13px;top:50%;transform:translateY(-50%);color:var(--accent);font-size:16px;z-index:1}
 .stage-num{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent);color:white;font-size:11px;margin-bottom:2px}
 .stage-flow+.quick-grid{padding-top:14px}
-@media(max-width:1439px){.stage-grid{grid-template-columns:repeat(3,1fr)}.stage-grid .quick-card:nth-child(3)::after{display:none}}
+@media(max-width:1599px){.stage-grid{grid-template-columns:repeat(4,1fr)}.stage-grid .quick-card:nth-child(4)::after{display:none}}
 @media(max-width:900px){.stage-grid{grid-template-columns:repeat(2,1fr)}.stage-grid .quick-card::after{display:none}}
 @media(max-width:760px){.stage-grid{grid-template-columns:1fr}.stage-grid .quick-card::after{display:none}}
 /* Profolio: questions, print */

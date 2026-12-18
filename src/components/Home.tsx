@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Globe2, LayoutList, Send, Lightbulb, UsersRound, Clock3, FilePlus2, FolderOpen, HardDrive, HelpCircle, Import, LayoutDashboard, MoreHorizontal, Pin, RotateCcw, Search, Settings, X } from "lucide-react";
+import { ChevronDown, Globe2, PenLine, LayoutList, Send, Lightbulb, UsersRound, Clock3, FilePlus2, FolderOpen, HardDrive, HelpCircle, Import, LayoutDashboard, MoreHorizontal, Pin, RotateCcw, Search, Settings, X } from "lucide-react";
 import type { RecentProject } from "../types";
 import { CloudSyncPanel } from "./CloudSyncPanel";
 
@@ -44,7 +44,8 @@ export function Home({ recents, onCreate, onCreateStory, onCreateIdea, onCreateC
         {onCreateWorld && <button className="quick-card profolio-card" onClick={onCreateWorld}><Globe2/><span><b className="stage-num">3</b><strong>World</strong><small><em>Build the world your story lives in</em></small></span></button>}
         {onCreateStructure && <button className="quick-card profolio-card" onClick={onCreateStructure}><LayoutList/><span><b className="stage-num">4</b><strong>Structure</strong><small><em>Find the shape of your story</em></small></span></button>}
         {onCreateStory && <button className="quick-card" onClick={onCreateStory}><LayoutDashboard/><span><b className="stage-num">5</b><strong>Story Wall</strong><small>Arrange the story in scene cards before the script</small></span></button>}
-        {onCreatePitch && <button className="quick-card profolio-card" onClick={onCreatePitch}><Send/><span><b className="stage-num">6</b><strong>Pitch Pack</strong><small><em>Get it ready to send</em></small></span></button>}
+        <button className="quick-card profolio-card" onClick={onCreate}><PenLine/><span><b className="stage-num">6</b><strong>Script</strong><small><em>Write your screenplay</em></small></span></button>
+        {onCreatePitch && <button className="quick-card profolio-card" onClick={onCreatePitch}><Send/><span><b className="stage-num">7</b><strong>Pitch Pack</strong><small><em>Get it ready to send</em></small></span></button>}
       </div>
     </section>}
     <section className="quick-grid">
