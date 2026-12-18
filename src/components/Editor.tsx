@@ -17,7 +17,7 @@ import {
   parseFountain, screenplayPasteElements, serializeFountain, updateElementText,
   type EditResult, type ScreenplayDocument, type ScreenplayElement, type ScreenplayElementType,
 } from "../lib/screenplay-elements";
-import { migrateProjectData, type AppSettings, type Beat, type ExportFormat, type ProjectData, type ProjectPayload, type RecentProject, type ScreenplaySettings, type SmartTypeLists, type ToolbarPrefs } from "../types";
+import { migrateProjectData, type AppSettings, type Beat, type ExportFormat, type ProjectData, type ProjectDraft, type ProjectPayload, type RecentProject, type ScreenplaySettings, type SmartTypeLists, type ToolbarPrefs } from "../types";
 import { ScreenplaySettingsDialog } from "./ScreenplaySettingsDialog";
 import { ExportDialog } from "./ExportDialog";
 import { MenuBar, matchesShortcut, shortcutItems, type Menu, type MenuEntry } from "./MenuBar";
@@ -29,6 +29,8 @@ import { BookmarksDialog, HeaderFooterDialog, MacrosDialog, MoresContinuedsDialo
 import { CustomizeDialog, FormatAssistantDialog, NamesDialog, OptionsDialog, ReformatDialog, ScriptCompareDialog, SpeechDialog, SpellingDialog, ThesaurusDialog, VoicesDialog } from "./dialogs/ToolsDialogs";
 import { RevisionsDialog, SceneNumbersDialog } from "./dialogs/ProductionDialogs";
 import { AboutDialog, HelpDialog, PrintPreviewDialog, SaveAsDialog, RestoreBackupDialog, StationeryDialog } from "./dialogs/FileDialogs";
+import { DraftsDialog, DraftViewer } from "./dialogs/DraftsDialog";
+import { draftData, makeDraft, restoreDraft, stampTitlePage, uniqueName } from "../lib/drafts";
 import { CollaboPanel } from "./CollaboPanel";
 import { ScenePropertiesPanel } from "./ScenePropertiesPanel";
 import { findAll, nextMatch, replaceAll, replaceMatch, type FindOptions } from "../lib/find";
@@ -75,7 +77,7 @@ type Confirm = { title: string; message: string; confirmLabel: string; danger?: 
 type Prompt = { title: string; label: string; initial?: string; confirmLabel?: string; validate?(value: string): string | undefined; onSubmit(value: string): void };
 type DialogId = "find" | "aiSettings" | "goto" | "elements" | "font" | "pageLayout" | "headerFooter" | "mores" | "titlePage" | "smartType" | "macros" | "bookmarks" | "scriptNotes" | "sendToScript"
   | "spelling" | "thesaurus" | "tag" | "speech" | "voices" | "names" | "reformat" | "formatAssistant" | "compare" | "customize" | "options" | "sceneNumbers" | "revisions"
-  | "stationery" | "saveAs" | "restoreBackup" | "printPreview" | "about" | "help" | "shortcuts" | "export" | "reports" | "screenplaySettings";
+  | "stationery" | "saveAs" | "restoreBackup" | "drafts" | "printPreview" | "about" | "help" | "shortcuts" | "export" | "reports" | "screenplaySettings";
 
 function cloneDocument(value: ScreenplayDocument): ScreenplayDocument { return structuredClone(value); }
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -734,6 +736,35 @@ export function Editor(props: EditorProps) {
     try { const path = await saveFileAs(`${safeTitle}.pdf`, await makePdf(), "PDF", ["pdf"]); if (path) { onExported({ format: "pdf", path, exportedAt: new Date().toISOString() }); setNotice(`Saved PDF to ${path}`); } }
     catch (reason) { setNotice(`The PDF couldn't be saved. ${reason instanceof Error ? reason.message : ""}`, 6000); }
   };
+  // Named drafts (File → Drafts…): whole-project snapshots the writer saves and can go back to.
+  const [draftView, setDraftView] = useState<ProjectDraft | null>(null);
+  const [draftCompare, setDraftCompare] = useState<ProjectDraft | null>(null);
+  const [draftCopy, setDraftCopy] = useState<ProjectDraft | null>(null);
+  const scriptWords = () => wordCount(visibleText(fountain.replace(/\/\*[\s\S]*?\*\//gu, " ")));
+  const saveDraft = (name: string, note: string, titlePage: boolean) => {
+    const now = new Date().toISOString();
+    const next = titlePage ? { ...document, preamble: stampTitlePage(document.preamble, name, now) } : document;
+    const draft = makeDraft({ name, note, screenplay: serializeFountain(next), data: projectData, pages, words: scriptWords() }, now);
+    commitDocument(next, undefined, false, { ...projectData, drafts: [...(projectData.drafts ?? []), draft], currentDraftId: draft.id, draftOnTitlePage: titlePage });
+    setNotice(`Saved "${draft.name}" as a draft${titlePage ? " and put it on the title page" : ""}.`, 5000);
+  };
+  const restoreFromDraft = (draft: ProjectDraft, mode: "all" | "script") => {
+    const drafts = projectData.drafts ?? [];
+    const safety = makeDraft({ name: uniqueName(`Before restoring ${draft.name}`, drafts), note: "Saved automatically before restoring", screenplay: fountain, data: projectData, pages, words: scriptWords() });
+    const result = restoreDraft(draft, { ...projectData, drafts: [...drafts, safety] }, mode);
+    history.current = { past: [], future: [] };
+    commitDocument(parseFountain(result.screenplay), undefined, false, result.data);
+    setDialog(null);
+    setNotice(`Restored ${mode === "all" ? "everything" : "the script"} from "${draft.name}". Your previous work is saved as "${safety.name}".`, 7000);
+  };
+  const draftPdf = async (draft: ProjectDraft) => {
+    try {
+      const pdf = (await exportScreenplay("pdf", { ...exportContext(), document: parseFountain(draft.screenplay), projectData: draftData(draft) })).data as Uint8Array;
+      const path = await saveFileAs(`${safeTitle} - ${draft.name.replace(/[<>:"/\\|?*]/gu, "")}.pdf`, pdf, "PDF", ["pdf"]);
+      if (path) setNotice(`Saved PDF to ${path}`);
+    } catch (reason) { setNotice(`The PDF couldn't be saved. ${reason instanceof Error ? reason.message : ""}`, 6000); }
+  };
+  const currentDraft = projectData.drafts?.find((draft) => draft.id === projectData.currentDraftId);
   const checkUpdates = async () => {
     const version = await appVersion();
     if (!version) { setNotice("The web version always loads the newest Olukotan."); return; }
@@ -818,6 +849,7 @@ export function Editor(props: EditorProps) {
       { id: "file.close", label: "Close (back to Home)", run: () => leaveWith(goHome) }, "separator",
       { id: "file.save", label: "Save", shortcut: "Ctrl+S", run: onSave, disabled: !dirty || saving || project.readOnly },
       { id: "file.saveAs", label: "Save As…", run: () => setDialog("saveAs"), disabled: !props.onSaveAs },
+      { id: "file.drafts", label: "Drafts…", run: () => setDialog("drafts") },
       { id: "file.pdf", label: "Save As PDF…", run: () => void saveAsPdf() },
       { id: "file.export", label: "Export…", run: () => setDialog("export") },
       { id: "file.backup", label: "Backup…", run: () => void backup() },
@@ -1151,7 +1183,7 @@ export function Editor(props: EditorProps) {
         onChat={(text) => { const sent = session.current?.chat(text); if (sent) setChat((list) => [...list, sent]); }} onLeave={() => void leaveSession()} onClose={() => setCollabPanel(false)}/>}
     </div>
     {showChrome && toolbarPrefs.showStatusBar && <StatusBar hint={notice || hint} scene={activeSceneNumber ? `Scene ${activeSceneNumber}` : activeScene ? "Scene" : "No Scene"} page={pageLabel(activePage)} pages={pages} element={active ? ELEMENT_LABELS[active.type] : ""} caps={keys.caps} num={keys.num}
-      extra={<><span className="sb-save">{saving ? "Saving…" : dirty ? "Unsaved changes" : message || "Saved"}</span>{revisionSettings.enabled && activeRevision && <span className="revision-badge" style={{ background: activeRevision.colour }}>Revising: {activeRevision.name}</span>}{projectData.pageLock.locked && <span className="lock-badge">Pages locked</span>}<span className="sb-words">{wordCount(visibleText(fountain.replace(/\/\*[\s\S]*?\*\//gu, " "))).toLocaleString()} words</span></>}/>}
+      extra={<><span className="sb-save">{saving ? "Saving…" : dirty ? "Unsaved changes" : message || "Saved"}</span>{revisionSettings.enabled && activeRevision && <span className="revision-badge" style={{ background: activeRevision.colour }}>Revising: {activeRevision.name}</span>}{projectData.pageLock.locked && <span className="lock-badge">Pages locked</span>}{currentDraft && <button className="sb-draft" title="Your current draft. Open File → Drafts…" onClick={() => setDialog("drafts")}>{currentDraft.name}</button>}<span className="sb-words">{wordCount(visibleText(fountain.replace(/\/\*[\s\S]*?\*\//gu, " "))).toLocaleString()} words</span></>}/>}
 
     {contextMenu && <div className="element-context-menu" style={{ left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 230)), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 640)), maxHeight: "calc(100vh - 16px)", overflowY: "auto" }} role="menu" onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
       <button role="menuitem" onClick={() => void clipboardAction("cut")} disabled={project.readOnly}>Cut <kbd>Ctrl+X</kbd></button><button role="menuitem" onClick={() => void clipboardAction("copy")}>Copy <kbd>Ctrl+C</kbd></button><button role="menuitem" onClick={() => void clipboardAction("paste")} disabled={project.readOnly}>Paste <kbd>Ctrl+V</kbd></button><button role="menuitem" onClick={() => void clipboardAction("selectAll")}>Select All <kbd>Ctrl+A</kbd></button>
@@ -1202,6 +1234,16 @@ export function Editor(props: EditorProps) {
     {dialog === "stationery" && <StationeryDialog onChoose={(template) => { setDialog(null); leaveWith(() => props.onNewFromTemplate?.(template)); }} onClose={() => setDialog(null)}/>}
     {dialog === "restoreBackup" && <RestoreBackupDialog projectPath={project.projectPath} onClose={() => setDialog(null)} onOpenFolder={() => props.onReveal()}
       onRestore={async (name, when) => { const version = await platform.readVersion!(project.projectPath, name); commitDocument(parseFountain(version.content), { index: 0, cursor: 0 }, true, version.projectData ? migrateProjectData(version.projectData) : projectData); setDialog(null); setNotice(`Restored the backup from ${when}. Edit → Undo brings back what you had.`, 6000); }}/>}
+    {dialog === "drafts" && <DraftsDialog drafts={projectData.drafts ?? []} currentDraftId={projectData.currentDraftId} onTitlePage={projectData.draftOnTitlePage !== false} readOnly={project.readOnly} canCopy={Boolean(props.onSaveAs)}
+      onSave={saveDraft} onView={setDraftView} onCompare={(draft) => { setDraftCompare(draft); setDialog(null); }} onRestore={restoreFromDraft}
+      onCopy={(draft) => { setDraftCopy(draft); setDialog(null); }} onPdf={(draft) => void draftPdf(draft)}
+      onDelete={(draft) => { commitData({ ...projectData, drafts: (projectData.drafts ?? []).filter((item) => item.id !== draft.id), currentDraftId: projectData.currentDraftId === draft.id ? undefined : projectData.currentDraftId }, false); setNotice(`Deleted "${draft.name}".`); }}
+      onClose={() => setDialog(null)}/>}
+    {draftView && <DraftViewer draft={draftView} onClose={() => setDraftView(null)}/>}
+    {draftCompare && <ScriptCompareDialog elements={document.elements} against={{ name: `the draft "${draftCompare.name}"`, elements: parseFountain(draftCompare.screenplay).elements }} onGo={(index) => { focusElement(index); setDraftCompare(null); }}
+      onMarkRevised={(indices) => { const [data, setId] = ensureRevisionSet(); const marked = new Set(indices); commitDocument({ ...document, elements: document.elements.map((element, i) => marked.has(i) ? { ...element, metadata: { ...element.metadata, revisionSet: setId } } : element) }, keepFocus(), true, data); setDraftCompare(null); setNotice(`${indices.length} changed paragraphs marked as revised.`); }}
+      onClose={() => setDraftCompare(null)}/>}
+    {draftCopy && <SaveAsDialog title={`${project.manifest.title} (${draftCopy.name})`} onSave={async (title, folder) => { const data = draftData(draftCopy); await props.onSaveAs?.(title, folder, draftCopy.screenplay, data); setDraftCopy(null); }} onClose={() => setDraftCopy(null)}/>}
     {dialog === "saveAs" && <SaveAsDialog title={project.manifest.title} onSave={async (title, folder) => { await props.onSaveAs?.(title, folder, fountain, projectData); setDialog(null); }} onClose={() => setDialog(null)}/>}
     {dialog === "printPreview" && <PrintPreviewDialog makePdf={makePdf} onPrint={(bytes) => void print(bytes)} onClose={() => setDialog(null)}/>}
     {dialog === "about" && <AboutDialog onLink={(url) => void openExternal(url)} onClose={() => setDialog(null)}/>}
