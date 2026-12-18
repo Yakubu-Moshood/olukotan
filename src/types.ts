@@ -196,6 +196,8 @@ export interface ProjectData {
   idea?: StoryIdea;
   /** Structure: the story's shape (beat sheet), between Profolio and the Story Wall. */
   structure?: StoryStructure;
+  /** Pitch Pack: one-sheet, synopsis, treatment and pitch deck, built from the writer's own words. */
+  pitch?: PitchPack;
   profolio?: Profolio;
   productionSnapshots: { createdAt: string; reason: string; screenplay: string }[];
 }
@@ -340,6 +342,7 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     ...(value?.profolio && Array.isArray(value.profolio.characters) ? { profolio: value.profolio } : {}),
     ...(value?.idea && typeof value.idea.dump === "string" ? { idea: value.idea } : {}),
     ...(value?.structure && value.structure.film && Array.isArray(value.structure.film.beats) ? { structure: value.structure } : {}),
+    ...(value?.pitch && Array.isArray(value.pitch.comps) && Array.isArray(value.pitch.images) ? { pitch: value.pitch } : {}),
     ...(["elementStyles", "font", "headerFooter", "moresContinueds", "smartType", "macros", "bookmarks", "voices", "customWords", "pageLayout"] as const)
       .reduce((out, key) => (value && value[key] !== undefined ? { ...out, [key]: value[key] } : out), {} as Partial<ProjectData>),
     productionSnapshots: Array.isArray(value?.productionSnapshots) ? value.productionSnapshots : [],
@@ -462,5 +465,24 @@ export interface StoryStructure {
   episodes: StructureEpisode[];
   /** Page or time targets, off by default so a first draft isn't written to the clock. */
   showTargets: boolean; targetUnit: "pages" | "minutes"; length: number; episodeLength: number;
+  updatedAt: string;
+}
+
+/** A comparable title ("comp") for the pitch. `confirmed` means it was found on Wikipedia with a matching title. */
+export interface PitchComp { id: string; title: string; year?: string; kind?: string; description?: string; why?: string; url?: string; source: "search" | "ai" | "manual"; confirmed?: boolean }
+export interface PitchImage { id: string; dataUrl: string; caption: string; kind: "tone" | "character" | "reference" }
+export interface PitchContact { name: string; company: string; email: string; phone: string; website: string }
+export interface PitchPack {
+  schemaVersion: 1;
+  title: string; logline: string; genre: string; formatLength: string;
+  comps: PitchComp[]; compsLine: string; whyNow: string; audience: string; aboutWriter: string;
+  contact: PitchContact;
+  /** One-sheet's short synopsis, the full synopsis, and the treatment (lines starting "# " are headings). */
+  oneSheetSynopsis: string; synopsis: string; treatment: string;
+  images: PitchImage[];
+  /** Profolio characters shown in the pitch (default: the main characters). */
+  characterIds?: string[];
+  /** Pitch deck slides the writer left out. */
+  deckSkip: string[];
   updatedAt: string;
 }
