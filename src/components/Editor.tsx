@@ -1175,7 +1175,7 @@ export function Editor(props: EditorProps) {
           isSeries={projectData.structure?.mode === "series" || Boolean(projectData.storyWall?.containers.some((item) => item.kind === "episode"))} readOnly={project.readOnly}
           onChange={(world) => commitData({ ...projectData, world }, false)} onJump={(index) => { setView("script"); focusElement(index); }} onOpenWall={() => setView("storywall")} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "pitch" && <PitchView data={projectData} projectTitle={project.manifest.title} readOnly={project.readOnly} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")}
-          onChange={(pitch) => commitData({ ...projectData, pitch }, false)} onOpenProfolio={() => setView("profolio")} onNotice={(text) => setNotice(text, 4000)}/>}
+          onChange={(pitch) => commitData({ ...projectData, pitch }, false)} onOpenProfolio={() => setView("profolio")} onOpenWorld={() => setView("world")} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "structure" && <StructureView structure={projectData.structure} wall={projectData.storyWall} genre={projectData.idea?.genre ?? ""} logline={projectData.idea?.logline ?? ""}
           readOnly={project.readOnly} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} onNotice={(text) => setNotice(text, 4000)}
           onChange={(structure) => commitData({ ...projectData, structure }, false)} onWallChange={(storyWall) => commitData({ ...projectData, storyWall }, false)}

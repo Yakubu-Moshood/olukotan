@@ -496,6 +496,8 @@ export interface PitchPack {
   characterIds?: string[];
   /** Pitch deck slides the writer left out. */
   deckSkip: string[];
+  /** Series / story bible: the parts only the bible needs. The rest comes from the other stages. */
+  bible?: PitchBible;
   updatedAt: string;
 }
 
@@ -520,4 +522,14 @@ export interface StoryWorld {
   /** The welcome and Start here checklist were closed; gentle flags were switched off. */
   welcomeClosed?: boolean; flagsOff?: boolean;
   updatedAt: string;
+}
+
+export interface PitchBible {
+  storyEngine: string; tone: string; themes: string; futureSeasons: string;
+  /** The season as one story (series), started from the Structure season beats. */
+  seasonArc: string;
+  /** One written summary per episode, started from that episode's Structure beats. */
+  episodes: { id: string; label: string; text: string }[];
+  /** Bible sections the writer left out. */
+  skip: string[];
 }

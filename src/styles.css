@@ -976,3 +976,17 @@
 .wd-unlisted ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}.wd-unlisted li{display:flex;justify-content:space-between;align-items:center;gap:10px;background:white;border-radius:8px;padding:6px 10px}
 .wd-unlisted li span{display:flex;flex-direction:column}.wd-unlisted small{color:var(--muted)}.wd-maybe{color:#8a4b00!important}
 @media(max-width:760px){.wd-welcome{grid-template-columns:1fr}.wd-main{padding:12px}.wd-rule{grid-template-columns:1fr}.wd-num{display:none}.wd-gloss-head{display:none}.wd-gloss,.wd-timeline,.wd-recap{grid-template-columns:1fr}.wd-location{flex-direction:column}.wd-picture{width:100%;height:120px}}
+/* Series / story bible */
+.pp-episode{display:grid;grid-template-columns:140px 1fr;gap:8px;align-items:start;margin-top:6px}
+.pp-episode input,.pp-episode textarea{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit;resize:vertical}
+.pp-bible-cover{display:flex;gap:18px;align-items:center;border-bottom:2px solid #bd4d31;padding-bottom:14px;margin-bottom:6px}
+.pp-bible-cover img{width:180px;height:110px;object-fit:cover;border-radius:6px}
+.pp-bible h3{font-size:12pt;margin:12px 0 4px}.pp-bible h3 small{font-weight:400;color:#777}
+.pp-bible ul{margin:4px 0 10px;padding-left:18px}.pp-bible li{margin-bottom:4px}
+.pp-bible-entry{display:flex;gap:14px;align-items:flex-start;margin:10px 0;break-inside:avoid}
+.pp-bible-entry img{width:130px;height:90px;object-fit:cover;border-radius:6px;flex:none}.pp-bible-entry img.round{width:72px;height:72px;border-radius:50%}
+.pp-initial{width:72px;height:72px;border-radius:50%;display:grid;place-items:center;color:white;font-style:normal;font-size:24pt;font-weight:700;flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pp-bible-entry h3{margin-top:0}
+.pp-bible dl{margin:0;display:grid;gap:3px}.pp-bible dl div{display:grid;grid-template-columns:110px 1fr;gap:8px}.pp-bible dt{font-weight:600;color:#555}.pp-bible dd{margin:0}
+.pp-bible-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.pp-bible-grid figure{margin:0}.pp-bible-grid img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:5px}.pp-bible-grid figcaption{font-size:9pt;color:#666}
+.pp-glossary dl,.pp-glossary{display:grid;gap:4px}
