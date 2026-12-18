@@ -56,3 +56,30 @@ describe("Pitch Pack", () => {
     expect(() => parseComps('{"titles":[]}')).toThrow(/didn't suggest/u);
   });
 });
+
+import { bibleBlocks, bibleHas, bibleMissing, episodesFromStages, seasonArcFromStructure } from "./pitch";
+import { emptyWorld, blankLocation } from "./world";
+import { addEpisode } from "./structure";
+
+describe("Series bible", () => {
+  it("gathers from every stage and leaves out empty sections", () => {
+    const data = project();
+    let structure: import("../types").StoryStructure = { ...data.structure!, mode: "series" };
+    structure = { ...structure, season: updateBeat(structure.season, structure.season.beats[0].id, { text: "The debt arrives." }) };
+    const made = addEpisode(structure, "Episode 1"); structure = made.structure;
+    structure = { ...structure, episodes: structure.episodes.map((ep) => ({ ...ep, outline: updateBeat(ep.outline, ep.outline.beats[1].id, { text: "Amran vanishes." }) })) };
+    data.structure = structure;
+    data.world = { ...emptyWorld(), locations: [{ ...blankLocation("Oja Oba Market"), setting: "EXT", description: "Smoke and noise." }], rules: [{ id: "r", rule: "No selling without blessing", broken: "Boycott" }],
+      glossary: [{ id: "g", term: "Wahala", language: "Pidgin", meaning: "Trouble", pronunciation: "" }] };
+    expect(seasonArcFromStructure(data)).toBe("The debt arrives.");
+    expect(episodesFromStages(data)).toEqual([{ id: made.episode.id, label: "Episode 1", text: "Amran vanishes." }]);
+    const pitch = { ...startPitch(data, "Untitled"), bible: { storyEngine: "Every week a new debtor comes to Jochebed.", tone: "", themes: "Pride", futureSeasons: "", seasonArc: "The debt arrives.", episodes: episodesFromStages(data), skip: [] } };
+    const has = bibleHas(pitch, data);
+    expect([has.engine, has.world, has.characters, has.season, has.glossary, has.future, has.tone]).toEqual([true, true, true, true, true, false, false]);
+    expect(bibleMissing(pitch, data)).toEqual(["No tone and style yet (words or images).", "No future seasons yet."]);
+    const texts = bibleBlocks(pitch, data).map((block) => block.text);
+    expect(texts).toEqual(expect.arrayContaining(["Series bible · Crime thriller", "Story engine", "EXT. Oja Oba Market", "No selling without blessing Broken: Boycott", "Season one", "Episode 1", "Amran vanishes.", "Wahala (Pidgin): Trouble"]));
+    expect(texts).not.toContain("Future seasons");
+    expect(bibleBlocks({ ...pitch, bible: { ...pitch.bible, skip: ["glossary"] } }, data).map((block) => block.text)).not.toContain("Glossary");
+  });
+});

@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, FileDown, FileText, ImagePlus, Presentatio
 import { askAi, type AiSettings } from "../lib/ai-breakdown";
 import { downloadExport } from "../lib/exporters";
 import {
+  bibleBlocks, bibleContent, bibleHas, bibleMissing, bibleSections, characterBibleLines, emptyBible, episodesFromStages, isSeriesProject, seasonArcFromStructure,
   characterLine, compsPrompt, compsRequest, confirmTitle, contactLine, deckSlides, displayName, docxFrom, documentBlocks, episodeSummaries, gather, missing,
   newComp, newImageId, parseComps, pitchCharacters, pitchGapsPrompt, pitchGapsRequest, searchTitles, shortSynopsis, SLIDES, startPitch, textBlocks,
   treatmentFromStructure, treatmentFromWall, type CompsRegion, type SlideId,
@@ -11,7 +12,7 @@ import { printNode } from "../lib/print-node";
 import { parseQuestions } from "../lib/story-idea";
 import type { PitchComp, PitchImage, PitchPack, ProjectData } from "../types";
 
-type Tab = "details" | "one-sheet" | "synopsis" | "treatment" | "deck";
+type Tab = "details" | "one-sheet" | "synopsis" | "treatment" | "deck" | "bible";
 const TABS: { id: Tab; label: string }[] = [
   { id: "details", label: "Pitch details" }, { id: "one-sheet", label: "One-sheet" }, { id: "synopsis", label: "Synopsis" }, { id: "treatment", label: "Treatment" }, { id: "deck", label: "Pitch deck" },
 ];
@@ -20,10 +21,12 @@ const TABS: { id: Tab; label: string }[] = [
  * Pitch Pack: get it ready to send. Every document starts from the writer's own words in the earlier stages and is
  * edited here. Missing pieces are flagged, never filled; comps from the AI are checked against Wikipedia.
  */
-export function PitchView({ data, projectTitle, readOnly, aiSettings, onAiSettings, onChange, onOpenProfolio, onNotice }: {
+export function PitchView({ data, projectTitle, readOnly, aiSettings, onAiSettings, onChange, onOpenProfolio, onOpenWorld, onNotice }: {
   data: ProjectData; projectTitle: string; readOnly?: boolean; aiSettings?: AiSettings | null; onAiSettings?(): void;
-  onChange(value: PitchPack): void; onOpenProfolio(): void; onNotice(text: string): void;
+  onChange(value: PitchPack): void; onOpenProfolio(): void; onOpenWorld?(): void; onNotice(text: string): void;
 }) {
+  const series = isSeriesProject(data);
+  const tabs = [...TABS, { id: "bible" as const, label: series ? "Series bible" : "Story bible" }];
   const pitch = useMemo(() => data.pitch ?? startPitch(data, projectTitle), [data, projectTitle]);
   const [tab, setTab] = useState<Tab>("details");
   const [gaps, setGaps] = useState<string[] | null>(null);
@@ -40,9 +43,9 @@ export function PitchView({ data, projectTitle, readOnly, aiSettings, onAiSettin
     set({ [key]: value } as Partial<PitchPack>);
   };
   const exportPdf = (landscape = false) => { if (printRef.current) printNode(printRef.current, landscape ? "A4 landscape" : "A4"); };
-  const exportWord = (doc: "one-sheet" | "synopsis" | "treatment") => {
-    const label = doc === "one-sheet" ? "One-sheet" : doc === "synopsis" ? "Synopsis" : "Treatment";
-    downloadExport(`${fileBase} - ${label}`, { format: "docx", extension: "docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", data: docxFrom(documentBlocks(pitch, data, doc)) });
+  const exportWord = (doc: "one-sheet" | "synopsis" | "treatment" | "bible") => {
+    const label = doc === "one-sheet" ? "One-sheet" : doc === "synopsis" ? "Synopsis" : doc === "treatment" ? "Treatment" : series ? "Series bible" : "Story bible";
+    downloadExport(`${fileBase} - ${label}`, { format: "docx", extension: "docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", data: docxFrom(doc === "bible" ? bibleBlocks(pitch, data) : documentBlocks(pitch, data, doc)) });
   };
   const askGaps = async () => {
     if (!aiSettings) { onAiSettings?.(); return; }
@@ -55,7 +58,7 @@ export function PitchView({ data, projectTitle, readOnly, aiSettings, onAiSettin
   return <div className="pitch">
     <header className="si-top">
       <div className="pf-brand"><Send size={20}/><div><h2>Pitch Pack</h2><em>Get it ready to send</em></div></div>
-      <div className="si-tabs pp-tabs" role="tablist" aria-label="Pitch documents">{TABS.map((item) => <button key={item.id} role="tab" aria-selected={tab === item.id} className={tab === item.id ? "on" : ""} onClick={() => setTab(item.id)}>{item.label}</button>)}</div>
+      <div className="si-tabs pp-tabs" role="tablist" aria-label="Pitch documents">{tabs.map((item) => <button key={item.id} role="tab" aria-selected={tab === item.id} className={tab === item.id ? "on" : ""} onClick={() => setTab(item.id)}>{item.label}</button>)}</div>
       <span className="pf-spacer"/>
       <button className="secondary" disabled={asking} onClick={() => void askGaps()} title="The AI reads your pitch and asks what a producer would find unclear. It won't write anything."><Sparkles size={15}/> {asking ? "Reading…" : "What's missing?"}</button>
     </header>
@@ -67,7 +70,8 @@ export function PitchView({ data, projectTitle, readOnly, aiSettings, onAiSettin
 
       {tab !== "details" && <div className="pp-doc-layout">
         <section className="pp-editor">
-          <Missing items={missing(pitch, data, tab)} onFix={() => setTab("details")}/>
+          <Missing items={tab === "bible" ? bibleMissing(pitch, data) : missing(pitch, data, tab)} onFix={() => setTab("details")}/>
+          {tab === "bible" && <BibleEditor pitch={pitch} data={data} series={series} editable={editable} set={set} onOpenProfolio={onOpenProfolio} onOpenWorld={onOpenWorld} onNotice={onNotice}/>}
           {tab === "one-sheet" && <>
             <Area label="Short synopsis (for the one-sheet)" hint="About 100–150 words: the setup, the main turn, what's at stake." value={pitch.oneSheetSynopsis} rows={8} editable={editable} onChange={(oneSheetSynopsis) => set({ oneSheetSynopsis })}
               action={<button className="link-button" onClick={() => refill("oneSheetSynopsis", shortSynopsis(pitch.synopsis), "the start of your synopsis")}><RefreshCw size={12}/> Start from your synopsis</button>}/>
@@ -94,12 +98,12 @@ export function PitchView({ data, projectTitle, readOnly, aiSettings, onAiSettin
           <div className="pp-export">
             <button className="primary" onClick={() => exportPdf(tab === "deck")}><FileDown size={15}/> {tab === "deck" ? "Save deck as PDF" : "Save as PDF"}</button>
             {tab !== "deck" && <button className="secondary" onClick={() => exportWord(tab)}><FileText size={15}/> Word (.docx)</button>}
-            <small>PDF opens your print window: choose <b>Save as PDF</b>.{tab === "deck" ? " Landscape, one slide per page." : ""}</small>
+            <small>PDF opens your print window: choose <b>Save as PDF</b>.{tab === "deck" ? " Landscape, one slide per page." : ""}{tab === "bible" ? " The PDF includes your pictures; the Word file is text only." : ""}</small>
           </div>
         </section>
         <section className="pp-preview" aria-label="Preview">
           <div ref={printRef} className="pp-print">
-            {tab === "deck" ? <Deck pitch={pitch} data={data}/> : <Doc pitch={pitch} data={data} doc={tab}/>}
+            {tab === "deck" ? <Deck pitch={pitch} data={data}/> : tab === "bible" ? <BibleDoc pitch={pitch} data={data}/> : <Doc pitch={pitch} data={data} doc={tab}/>}
           </div>
         </section>
       </div>}
@@ -317,4 +321,74 @@ async function shrinkImage(file: File): Promise<string> {
     canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL("image/jpeg", 0.82);
   } finally { URL.revokeObjectURL(url); }
+}
+
+/** The parts only the bible needs; everything else comes from the other stages (edited there). */
+function BibleEditor({ pitch, data, series, editable, set, onOpenProfolio, onOpenWorld, onNotice }: {
+  pitch: PitchPack; data: ProjectData; series: boolean; editable: boolean; set(patch: Partial<PitchPack>): void; onOpenProfolio(): void; onOpenWorld?(): void; onNotice(text: string): void;
+}) {
+  const bible = pitch.bible ?? emptyBible();
+  const setBible = (patch: Partial<typeof bible>) => set({ bible: { ...bible, ...patch } });
+  const refill = (key: "seasonArc" | "themes", value: string, from: string) => {
+    if (!value.trim()) { onNotice(`Nothing to bring in from ${from} yet.`); return; }
+    if (bible[key].trim() && bible[key] !== value && !window.confirm(`Replace what's here with the text from ${from}?`)) return;
+    setBible({ [key]: value });
+  };
+  const startEpisodes = () => {
+    const found = episodesFromStages(data);
+    if (!found.length) { onNotice("No episodes yet. Plan them in Structure (Series) or lay out the Story Wall in episodes."); return; }
+    if (bible.episodes.some((item) => item.text.trim()) && !window.confirm("Replace your episode summaries with a fresh start from your beats?")) return;
+    setBible({ episodes: found });
+  };
+  const has = bibleHas(pitch, data);
+  return <>
+    <p className="hint">The {series ? "series" : "story"} bible is put together from every stage. The world, glossary{series ? " and story so far" : ""} come from <button className="link-button" onClick={onOpenWorld}>World</button>; characters from <button className="link-button" onClick={onOpenProfolio}>Profolio</button>; logline and tone images from Pitch details. Edit them there. The parts below are only for the bible.</p>
+    {series && <Area label="Story engine" hint="What keeps producing episodes: the situation or conflict that gives every week a story." value={bible.storyEngine} rows={4} editable={editable} onChange={(storyEngine) => setBible({ storyEngine })}/>}
+    <Area label="Tone and style" hint="How it feels and looks: pace, humour, darkness, camera, music. Your tone images are added in the PDF." value={bible.tone} rows={4} editable={editable} onChange={(tone) => setBible({ tone })}/>
+    {series && <Area label="The season as one story" hint="The season's arc from the premiere to the finale." value={bible.seasonArc} rows={6} editable={editable} onChange={(seasonArc) => setBible({ seasonArc })}
+      action={<button className="link-button" onClick={() => refill("seasonArc", seasonArcFromStructure(data), "your Structure season")}><RefreshCw size={12}/> From your Structure season</button>}/>}
+    {series && <div className="pp-field"><div className="pf-label"><label>Episode summaries</label><span className="pf-spacer"/>{editable && <button className="link-button" onClick={startEpisodes}><RefreshCw size={12}/> Start from your beats</button>}</div>
+      <small className="pp-hint">One paragraph per episode. Start from your Structure episode beats (or Story Wall cards), then write them up.</small>
+      {bible.episodes.map((episode) => <div key={episode.id} className="pp-episode"><input aria-label="Episode name" value={episode.label} disabled={!editable} onChange={(event) => setBible({ episodes: bible.episodes.map((item) => item.id === episode.id ? { ...item, label: event.target.value } : item) })}/>
+        <textarea aria-label={`${episode.label} summary`} rows={3} value={episode.text} disabled={!editable} onChange={(event) => setBible({ episodes: bible.episodes.map((item) => item.id === episode.id ? { ...item, text: event.target.value } : item) })}/></div>)}
+      {!bible.episodes.length && <small className="pp-hint">No episode summaries yet.</small>}</div>}
+    {series && <Area label="Future seasons" hint="Where the story could go next: one paragraph per season is plenty." value={bible.futureSeasons} rows={4} editable={editable} onChange={(futureSeasons) => setBible({ futureSeasons })}/>}
+    <Area label="Themes" hint="What the story is really about underneath." value={bible.themes} rows={3} editable={editable} onChange={(themes) => setBible({ themes })}
+      action={<button className="link-button" onClick={() => refill("themes", data.idea?.themes.trim() ?? "", "Story Idea")}><RefreshCw size={12}/> From Story Idea</button>}/>
+    <div className="pp-slides-list"><h4>Sections</h4>
+      {bibleSections(series).map((section) => <label key={section.id} className={`pp-slide-toggle ${has[section.id] ? "" : "empty"}`}>
+        <input type="checkbox" disabled={!editable || !has[section.id] || section.id === "overview"} checked={has[section.id] && !bible.skip.includes(section.id)}
+          onChange={(event) => setBible({ skip: event.target.checked ? bible.skip.filter((id) => id !== section.id) : [...bible.skip, section.id] })}/>
+        {section.label}{!has[section.id] && <small>nothing to show yet</small>}</label>)}
+    </div>
+  </>;
+}
+
+/** The bible as a printable document, with pictures (also the on-screen preview). */
+function BibleDoc({ pitch, data }: { pitch: PitchPack; data: ProjectData }) {
+  const c = bibleContent(pitch, data); const has = bibleHas(pitch, data);
+  const sections = bibleSections(c.series).filter((section) => has[section.id] && !c.bible.skip.includes(section.id));
+  const paras = (text: string) => textBlocks(text).map((block, index) => block.kind === "h" ? <h3 key={index}>{block.text}</h3> : <p key={index}>{block.text}</p>);
+  return <article className="pp-doc pp-bible">
+    <header className="pp-bible-cover">{c.tone[0] && <img src={c.tone[0].dataUrl} alt=""/>}<div><h1>{pitch.title || "Untitled"}</h1>
+      <p className="pp-doc-sub">{[c.series ? "Series bible" : "Story bible", pitch.genre, pitch.formatLength].filter(Boolean).join(" · ")}</p>{pitch.contact.name && <p className="pp-doc-sub">by {pitch.contact.name}</p>}</div></header>
+    {sections.map((section) => <section key={section.id}><h2>{section.label}</h2>
+      {section.id === "overview" && <>{pitch.logline && <p className="pp-doc-logline">{pitch.logline}</p>}{paras(pitch.oneSheetSynopsis)}{pitch.compsLine && <p><b>Comparable titles:</b> {pitch.compsLine}</p>}</>}
+      {section.id === "engine" && paras(c.bible.storyEngine)}
+      {section.id === "tone" && <>{paras(c.bible.tone)}{c.tone.length > 0 && <div className="pp-bible-grid">{c.tone.slice(0, 6).map((image) => <figure key={image.id}><img src={image.dataUrl} alt=""/>{image.caption && <figcaption>{image.caption}</figcaption>}</figure>)}</div>}</>}
+      {section.id === "world" && <>
+        {c.locations.map((location) => <div key={location.id} className="pp-bible-entry">{location.picture && <img src={location.picture} alt=""/>}<div><h3>{location.setting ? `${location.setting}. ` : ""}{location.name}</h3>{location.description && <p>{location.description}</p>}</div></div>)}
+        {c.rules.length > 0 && <><h3>Rules of the world</h3><ul>{c.rules.map((rule) => <li key={rule.id}>{rule.rule}{rule.broken && <> <i>Broken: {rule.broken}</i></>}</li>)}</ul></>}
+        {(c.history || c.timeline.length > 0) && <><h3>History</h3>{paras(c.history)}{c.timeline.length > 0 && <ul>{c.timeline.map((event) => <li key={event.id}><b>{event.when}</b> {event.what}</li>)}</ul>}</>}
+      </>}
+      {section.id === "characters" && c.cast.map((item) => <div key={item.id} className="pp-bible-entry">{item.picture ? <img className="round" src={item.picture} alt=""/> : <i className="pp-initial" style={{ background: item.colour }}>{displayName(item).slice(0, 1)}</i>}
+        <div><h3>{displayName(item)}{item.role && <small> · {item.role}</small>}</h3><dl>{characterBibleLines(item).map((line) => <div key={line.label}><dt>{line.label}</dt><dd>{line.value}</dd></div>)}</dl></div></div>)}
+      {section.id === "season" && (c.series ? <>{paras(c.bible.seasonArc)}{c.episodes.map((episode) => <div key={episode.id}><h3>{episode.label}</h3>{paras(episode.text)}</div>)}</> : paras(pitch.synopsis || pitch.oneSheetSynopsis))}
+      {section.id === "so-far" && c.storySoFar.map((entry) => <div key={entry.id}><h3>{entry.season}</h3>{paras(entry.text)}</div>)}
+      {section.id === "future" && paras(c.bible.futureSeasons)}
+      {section.id === "themes" && paras(c.bible.themes)}
+      {section.id === "glossary" && <dl className="pp-glossary">{c.glossary.map((term) => <div key={term.id}><dt>{term.term}{term.language && <small> ({term.language})</small>}</dt><dd>{term.meaning}{term.pronunciation && <i> Say: {term.pronunciation}</i>}</dd></div>)}</dl>}
+    </section>)}
+    {contactLine(pitch) && <section><h2>Contact</h2><p>{contactLine(pitch)}</p></section>}
+  </article>;
 }

@@ -24,6 +24,20 @@ Pitch Pack is step 6: **Story Idea → Profolio → World → Structure → Stor
 - **Treatment:** a draft can be started from the Structure beats (in order, under their act or episode headings) or the Story Wall cards (episode by episode), then written up by the writer. A line starting `# ` is a heading.
 - **Pitch deck:** landscape slides: title (over the first tone image), logline, why now, tone and look, characters, the story, episodes (series), comps, audience, and the writer / team. Slides with nothing to show are left out, and any slide can be unticked.
 
+- **Series bible** (**Story bible** for films): put together from every stage.
+  - **Overview:** logline, short synopsis and comps.
+  - **Story engine** (series).
+  - **Tone and style**, with tone images.
+  - **The world:** World locations with pictures, rules, history and timeline.
+  - **Characters:** fuller Profolio entries (who they are, age, occupation, personality, wants, what's in the way, needs, secret, start and end of the arc) with pictures.
+  - **Season one** (series): the season arc, started from the Structure season beats, and episode summaries, started from each episode's beats or Story Wall cards. For a film, this section is **The story**.
+  - **Story so far** (from World).
+  - **Future seasons** (series).
+  - **Themes**, started from Story Idea.
+  - **Glossary** (from World).
+
+  Empty sections are left out, and any section can be unticked. The PDF includes pictures; the Word file is text only.
+
 Each document shows **Still to add** and a live preview. Exports:
 - **PDF** through the print window ("Save as PDF"), A4, or A4 landscape for the deck;
 - **Word (.docx)** for the one-sheet, synopsis and treatment.

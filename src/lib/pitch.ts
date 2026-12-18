@@ -3,7 +3,7 @@ import { plainText } from "./story-idea";
 import { outlines } from "./structure";
 import { cardsIn } from "./story-wall";
 import { zip } from "./exporters";
-import type { PitchComp, PitchPack, ProfolioCharacter, ProjectData } from "../types";
+import type { PitchBible, PitchComp, PitchPack, ProfolioCharacter, ProjectData } from "../types";
 
 /**
  * Pitch Pack: the documents a writer sends out (one-sheet, synopsis, treatment, pitch deck), filled from their own
@@ -256,3 +256,118 @@ export function pitchGapsRequest(pitch: PitchPack): string {
     pitch.treatment && `Treatment: ${pitch.treatment.slice(0, 12000)}`].filter(Boolean).join("\n\n");
 }
 export const newImageId = () => uid("img");
+
+// ——— Series / story bible ———
+
+export function isSeriesProject(data: ProjectData): boolean {
+  return data.structure?.mode === "series" || Boolean(data.storyWall?.containers.some((item) => item.kind === "episode"));
+}
+export function emptyBible(): PitchBible { return { storyEngine: "", tone: "", themes: "", futureSeasons: "", seasonArc: "", episodes: [], skip: [] }; }
+
+/** The season as one story, from the writer's Structure season beats (series only). */
+export function seasonArcFromStructure(data: ProjectData): string {
+  const structure = data.structure; if (!structure || structure.mode !== "series") return "";
+  return structure.season.beats.filter((beat) => beat.text.trim()).map((beat) => beat.text.trim()).join("\n\n");
+}
+/** Episode summaries to start from: each episode's Structure beats in order, or its Story Wall cards. */
+export function episodesFromStages(data: ProjectData): { id: string; label: string; text: string }[] {
+  const structure = data.structure;
+  if (structure?.mode === "series" && structure.episodes.length) {
+    return structure.episodes.map((episode) => ({ id: episode.id, label: episode.label, text: episode.outline.beats.map((beat) => beat.text.trim()).filter(Boolean).join(" ") }));
+  }
+  const wall = data.storyWall;
+  if (wall) return wall.containers.filter((item) => item.kind === "episode").map((container) => ({ id: container.id, label: container.name,
+    text: cardsIn(wall, container.id).filter((card) => card.kind !== "note").map((card) => card.shortTitle.trim() || plainText(card.description).trim()).filter(Boolean).join(". ") }));
+  return [];
+}
+
+export type BibleSection = "overview" | "engine" | "tone" | "world" | "characters" | "season" | "so-far" | "future" | "themes" | "glossary";
+export function bibleSections(series: boolean): { id: BibleSection; label: string }[] {
+  return [
+    { id: "overview", label: "Overview" }, ...(series ? [{ id: "engine" as const, label: "Story engine" }] : []), { id: "tone", label: "Tone and style" },
+    { id: "world", label: "The world" }, { id: "characters", label: "Characters" },
+    { id: "season", label: series ? "Season one" : "The story" },
+    ...(series ? [{ id: "so-far" as const, label: "Story so far" }, { id: "future" as const, label: "Future seasons" }] : []),
+    { id: "themes", label: "Themes" }, { id: "glossary", label: "Glossary" },
+  ];
+}
+
+/** What each bible section has to show; empty sections are left out of the document. */
+export function bibleContent(pitch: PitchPack, data: ProjectData) {
+  const bible = pitch.bible ?? emptyBible();
+  const world = data.world;
+  const series = isSeriesProject(data);
+  return {
+    series, bible,
+    locations: (world?.locations ?? []).filter((item) => item.name.trim()),
+    rules: (world?.rules ?? []).filter((item) => item.rule.trim()),
+    history: world?.history.trim() ?? "", timeline: (world?.timeline ?? []).filter((item) => item.when.trim() || item.what.trim()),
+    glossary: [...(world?.glossary ?? [])].filter((item) => item.term.trim()).sort((a, b) => a.term.localeCompare(b.term)),
+    storySoFar: (world?.storySoFar ?? []).filter((item) => item.text.trim()),
+    cast: pitchCharacters(pitch, data),
+    tone: pitch.images.filter((image) => image.kind === "tone" || image.kind === "reference"),
+    episodes: bible.episodes.filter((item) => item.text.trim()),
+  };
+}
+
+export function bibleHas(pitch: PitchPack, data: ProjectData): Record<BibleSection, boolean> {
+  const c = bibleContent(pitch, data);
+  return {
+    overview: true, engine: Boolean(c.bible.storyEngine.trim()), tone: Boolean(c.bible.tone.trim() || c.tone.length),
+    world: Boolean(c.locations.length || c.rules.length || c.history || c.timeline.length), characters: c.cast.length > 0,
+    season: Boolean(c.series ? c.bible.seasonArc.trim() || c.episodes.length : pitch.synopsis.trim() || pitch.oneSheetSynopsis.trim()),
+    "so-far": c.storySoFar.length > 0, future: Boolean(c.bible.futureSeasons.trim()), themes: Boolean(c.bible.themes.trim()), glossary: c.glossary.length > 0,
+  };
+}
+
+export function bibleMissing(pitch: PitchPack, data: ProjectData): string[] {
+  const has = bibleHas(pitch, data); const series = isSeriesProject(data); const out: string[] = [];
+  if (!pitch.logline.trim()) out.push("No logline yet.");
+  if (series && !has.engine) out.push("No story engine yet: what keeps producing episodes?");
+  if (!has.tone) out.push("No tone and style yet (words or images).");
+  if (!has.world) out.push("Nothing from World yet: add locations, rules or history there.");
+  if (!has.characters) out.push("No characters yet. Build them in Profolio.");
+  if (series && !has.season) out.push("No season arc or episode summaries yet.");
+  if (!series && !has.season) out.push("No synopsis yet.");
+  if (series && !has.future) out.push("No future seasons yet.");
+  if (!has.themes) out.push("No themes yet.");
+  return out;
+}
+
+/** A character's fuller bible entry, from their Profolio profile (filled fields only). */
+export function characterBibleLines(item: ProfolioCharacter): { label: string; value: string }[] {
+  const pick: [string, string][] = [["Who they are", item.concept], ["Age", item.age], ["Occupation", item.occupation], ["Personality", item.personality], ["Wants", item.goal],
+    ["In the way", item.obstacle], ["Needs", item.need], ["Secret", item.secrets], ["Starts as", item.arcStart], ["Ends as", item.arcEnd]];
+  return pick.map(([label, value]) => ({ label, value: value.trim() })).filter((line) => line.value);
+}
+
+/** The bible for Word (pictures aren't included in the Word file). */
+export function bibleBlocks(pitch: PitchPack, data: ProjectData): DocBlock[] {
+  const c = bibleContent(pitch, data); const has = bibleHas(pitch, data);
+  const sections = bibleSections(c.series).filter((section) => has[section.id] && !c.bible.skip.includes(section.id));
+  const out: DocBlock[] = [{ kind: "title", text: pitch.title || "Untitled" }, { kind: "subtitle", text: [c.series ? "Series bible" : "Story bible", pitch.genre, pitch.formatLength].filter(Boolean).join(" · ") }];
+  for (const section of sections) {
+    out.push({ kind: "h", text: section.label });
+    if (section.id === "overview") { if (pitch.logline) out.push({ kind: "label", text: pitch.logline }); out.push(...textBlocks(pitch.oneSheetSynopsis)); if (pitch.compsLine) out.push({ kind: "p", text: `Comparable titles: ${pitch.compsLine}` }); }
+    if (section.id === "engine") out.push(...textBlocks(c.bible.storyEngine));
+    if (section.id === "tone") out.push(...textBlocks(c.bible.tone), ...c.tone.filter((image) => image.caption).map((image) => ({ kind: "p" as const, text: `Image: ${image.caption}` })));
+    if (section.id === "world") {
+      for (const location of c.locations) out.push({ kind: "label", text: `${location.setting ? `${location.setting}. ` : ""}${location.name}` }, ...(location.description ? [{ kind: "p" as const, text: location.description }] : []));
+      if (c.rules.length) { out.push({ kind: "label", text: "Rules of the world" }); for (const rule of c.rules) out.push({ kind: "p", text: `${rule.rule}${rule.broken ? ` Broken: ${rule.broken}` : ""}` }); }
+      if (c.history) out.push({ kind: "label", text: "History" }, ...textBlocks(c.history));
+      for (const event of c.timeline) out.push({ kind: "p", text: `${event.when}: ${event.what}` });
+    }
+    if (section.id === "characters") for (const item of c.cast) { out.push({ kind: "label", text: `${displayName(item)}${item.role ? ` (${item.role})` : ""}` }); for (const line of characterBibleLines(item)) out.push({ kind: "p", text: `${line.label}: ${line.value}` }); }
+    if (section.id === "season") {
+      if (c.series) { out.push(...textBlocks(c.bible.seasonArc)); for (const episode of c.episodes) out.push({ kind: "label", text: episode.label }, ...textBlocks(episode.text)); }
+      else out.push(...textBlocks(pitch.synopsis || pitch.oneSheetSynopsis));
+    }
+    if (section.id === "so-far") for (const entry of c.storySoFar) out.push({ kind: "label", text: entry.season }, ...textBlocks(entry.text));
+    if (section.id === "future") out.push(...textBlocks(c.bible.futureSeasons));
+    if (section.id === "themes") out.push(...textBlocks(c.bible.themes));
+    if (section.id === "glossary") for (const term of c.glossary) out.push({ kind: "p", text: `${term.term}${term.language ? ` (${term.language})` : ""}: ${term.meaning}${term.pronunciation ? `. Say: ${term.pronunciation}` : ""}` });
+  }
+  const contact = contactLine(pitch);
+  if (contact) out.push({ kind: "h", text: "Contact" }, { kind: "p", text: contact });
+  return out;
+}
