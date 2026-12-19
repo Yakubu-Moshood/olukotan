@@ -990,3 +990,5 @@
 .pp-bible dl{margin:0;display:grid;gap:3px}.pp-bible dl div{display:grid;grid-template-columns:110px 1fr;gap:8px}.pp-bible dt{font-weight:600;color:#555}.pp-bible dd{margin:0}
 .pp-bible-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.pp-bible-grid figure{margin:0}.pp-bible-grid img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:5px}.pp-bible-grid figcaption{font-size:9pt;color:#666}
 .pp-glossary dl,.pp-glossary{display:grid;gap:4px}
+.sw-layout-toggle{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:white}.sw-layout-toggle button{border:0;background:transparent;padding:6px 12px;font-size:13px;color:var(--ink)}.sw-layout-toggle button.on{background:var(--accent);color:white}
+.sw-movement-pill{background:#efe7f6!important;color:#5b3d7a}
