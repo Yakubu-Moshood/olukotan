@@ -558,3 +558,29 @@ export function redoWall(history: WallHistory, current: StoryWall): { history: W
   const next = history.future.at(-1); if (!next) return null;
   return { history: { past: [...history.past, current], future: history.future.slice(0, -1) }, wall: next };
 }
+
+/**
+ * Links cards to a character (sets the owner), so they appear in that character's story. The cards keep their reference
+ * and their place on the wall. They join the end of the character's chronology in reference order (JOCHEBED-01, -02…),
+ * keeping a movement the character has, otherwise taking the character's first movement.
+ */
+export function linkCardsToCharacter(wall: StoryWall, ids: string[], characterId: string): StoryWall {
+  const character = wall.characters.find((item) => item.id === characterId); if (!character) return wall;
+  const chosen = new Set(ids);
+  const moving = wall.cards.filter((card) => chosen.has(card.id) && !isNote(card) && card.ownerId !== characterId)
+    .sort((a, b) => a.ref.localeCompare(b.ref, "en", { numeric: true }));
+  if (!moving.length) return wall;
+  let next = Math.max(0, ...wall.cards.map((card) => card.chronology)) + 1;
+  const updates = new Map(moving.map((card) => [card.id, {
+    ownerId: characterId, participants: card.participants.filter((id) => id !== characterId),
+    movement: character.movements.includes(card.movement) ? card.movement : character.movements[0] ?? card.movement, chronology: next++,
+  }]));
+  return { ...wall, cards: wall.cards.map((card) => updates.has(card.id) ? { ...card, ...updates.get(card.id)! } : card) };
+}
+
+/** Cards with no character whose reference uses this character's prefix (JOCHEBED-01 for JOCHEBED). */
+export function unlinkedCardsFor(wall: StoryWall, characterId: string): StoryWallCard[] {
+  const character = wall.characters.find((item) => item.id === characterId); if (!character?.prefix) return [];
+  const prefix = `${character.prefix.toUpperCase()}-`;
+  return wall.cards.filter((card) => !isNote(card) && !card.ownerId && card.ref.toUpperCase().startsWith(prefix));
+}

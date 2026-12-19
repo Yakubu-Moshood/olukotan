@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, BookOpenText, CheckSquare, MoreHorizontal, RotateCc
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { printNode } from "../lib/print-node";
 import type { SceneRow } from "../lib/scene-index";
-import {
+import { linkCardsToCharacter, unlinkedCardsFor,
   addArrangement, addCard, addCharacter, addContainer, addNote, activeArrangement, breakdownMarkdown, cardsFromScript, cardsIn, chronologyFor, cleanPrefix, combineCards, compareArrangements, createWall, deleteArrangement, deleteCard, demoWall, FORMATS, isNote, NOTE_COLOURS, notesFromBeats, renameArrangement, switchArrangement,
   bestSplit, fromPrototype, importEntries, moveInChronology, placeCard, splitEntries, SPLIT_LABELS, type SplitMode, placementOf, presentationOrder, pushHistory, redoWall, removeContainer, renameContainer, STATUSES,
   undoWall, updateCard, updateCharacter, validateWall, type ImportEntry, type WallHistory, sectionsOf,
@@ -326,6 +326,10 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
         <div className="sw-toolbar"><div><span className="sw-eyebrow">{view === "character" ? "CHARACTER STORY" : "ARRANGEMENT"}</span>
           {view === "character" && character ? <div className="sw-character-head"><h3>{character.name} · story chronology</h3>
             {editable && <button className="secondary" onClick={() => setDialog({ kind: "character-story", characterId: character.id })}><BookOpenText size={14}/> Import {character.name}'s story…</button>}
+            {editable && unlinkedCardsFor(wall, character.id).length > 0 && <button className="primary sw-link-offer" title={`These cards have references like ${unlinkedCardsFor(wall, character.id)[0].ref} but aren't linked to ${character.name} yet`}
+              onClick={() => { const found = unlinkedCardsFor(wall, character.id); commit(linkCardsToCharacter(wall, found.map((card) => card.id), character.id)); onNotice(`${found.length} ${character.prefix}- cards linked to ${character.name}. Their place on the wall hasn't changed.`); }}>
+              Link {unlinkedCardsFor(wall, character.id).length} {character.prefix}- cards to {character.name}</button>}
+            {chronologyFor(wall, character.id).length === 0 && unlinkedCardsFor(wall, character.id).length === 0 && <span className="sw-empty-story">No cards in {character.name}'s story yet. Import their story, or select cards on the Project wall and use <b>Set character</b>.</span>}
             <div className="sw-layout-toggle" role="radiogroup" aria-label="Layout"><button role="radio" aria-checked={oneList} className={oneList ? "on" : ""} onClick={() => { if (!oneList) toggleOneList(); }}>One list</button><button role="radio" aria-checked={!oneList} className={!oneList ? "on" : ""} onClick={() => { if (oneList) toggleOneList(); }}>By movement</button></div></div> : <div className="sw-arrangements">
             <select aria-label="Arrangement" value={arrangement.id} onChange={(event) => commit(switchArrangement(wall, event.target.value))}>{wall.arrangements.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
             {editable && <>
@@ -377,6 +381,12 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
             commit(placeCards(wall, ids, containerId)); setPicked([]);
             onNotice(`${ids.length} ${ids.length === 1 ? "card" : "cards"} moved to ${containerId ? wall.containers.find((item) => item.id === containerId)?.name : "Unassigned"}.`);
           }}><option value="">Choose…</option><option value="unassigned">Unassigned</option>{wall.containers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+          {wall.characters.length > 0 && <label>Set character<select value="" onChange={(event) => {
+            const target = event.target.value; if (!target) return;
+            const who = wall.characters.find((item) => item.id === target)!;
+            commit(linkCardsToCharacter(wall, pickedInOrder(), target)); setPicked([]);
+            onNotice(`${picked.length} ${picked.length === 1 ? "card" : "cards"} now in ${who.name}'s story. Their place on the wall hasn't changed.`);
+          }}><option value="">Choose…</option>{wall.characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
           <button className="secondary danger" onClick={() => setDialog({ kind: "delete-many", ids: picked })}><Trash2 size={14}/> Delete…</button>
           <button className="secondary" onClick={() => setPicked([])}>Clear</button>
           <span className="sw-pickbar-hint">Ctrl+click to add or remove · Shift+click for a range · Esc to clear</span>

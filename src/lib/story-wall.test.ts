@@ -223,3 +223,22 @@ describe("story wall storage", () => {
     expect(wall.cards[0].source).toMatchObject({ mode: "B", filename: "x.md" });
   });
 });
+
+describe("linking cards to a character", () => {
+  it("links JOCHEBED- cards to Jochebed in reference order, keeping their place on the wall", async () => {
+    const { createWall, addCharacter, addNewCard, updateCard, placeCard, linkCardsToCharacter, unlinkedCardsFor, chronologyFor, cardsIn } = await import("./story-wall");
+    let wall = createWall({ format: "Feature film", count: 2 });
+    const made = addCharacter(wall, { name: "JOCHEBED", hierarchy: "Main" }); wall = made.wall;
+    const ids: string[] = [];
+    for (const ref of ["JOCHEBED-02", "JOCHEBED-10", "JOCHEBED-01", "OTHER-01"]) { const card = addNewCard(wall, ""); wall = { ...updateCard(card.wall, card.card.id, { ownerId: "" }), cards: card.wall.cards.map((item) => item.id === card.card.id ? { ...item, ref, ownerId: "" } : item) }; ids.push(card.card.id); }
+    wall = placeCard(wall, ids[0], wall.containers[0].id, null);
+    expect(made.character.prefix).toBe("JOCHEBED");
+    const found = unlinkedCardsFor(wall, made.character.id);
+    expect(found.map((card) => card.ref).sort()).toEqual(["JOCHEBED-01", "JOCHEBED-02", "JOCHEBED-10"]);
+    wall = linkCardsToCharacter(wall, found.map((card) => card.id), made.character.id);
+    expect(chronologyFor(wall, made.character.id).map((card) => card.ref)).toEqual(["JOCHEBED-01", "JOCHEBED-02", "JOCHEBED-10"]);
+    expect(chronologyFor(wall, made.character.id).every((card) => made.character.movements.includes(card.movement))).toBe(true);
+    expect(cardsIn(wall, wall.containers[0].id).map((card) => card.ref)).toEqual(["JOCHEBED-02"]);
+    expect(unlinkedCardsFor(wall, made.character.id)).toEqual([]);
+  });
+});
