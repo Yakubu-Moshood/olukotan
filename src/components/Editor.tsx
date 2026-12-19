@@ -51,6 +51,7 @@ import { StoryIdeaView } from "./StoryIdeaView";
 import { StructureView } from "./StructureView";
 import { PitchView } from "./PitchView";
 import { WorldView } from "./WorldView";
+import { ReviewView } from "./ReviewView";
 import { headingSuggestions } from "../lib/world";
 import { addNamesToProfolio } from "../lib/story-idea";
 import { emptyProfolio } from "../lib/profolio";
@@ -92,7 +93,7 @@ export interface EditorProps {
   onExported(entry: { format: ExportFormat; path: string; exportedAt: string }): void;
   settings?: AppSettings; onSettingsChange?(settings: AppSettings): Promise<void> | void; recents?: RecentProject[];
   /** The view the project opens in (the home screen can open a project straight on its Story Wall). */
-  initialView?: "script" | "storywall" | "profolio" | "idea" | "structure" | "pitch" | "world";
+  initialView?: "script" | "storywall" | "profolio" | "idea" | "structure" | "pitch" | "world" | "review";
   onNew?(): void; onNewFromTemplate?(template: Stationery): void; onOpen?(): void; onOpenRecent?(path: string): void;
   onSaveAs?(title: string, folder: string, screenplay: string, projectData: ProjectData): Promise<void>; onRevert?(): void; onExit?(): void;
   onJoinSession?(code: string): void; joinCode?: string;
@@ -116,7 +117,7 @@ export function Editor(props: EditorProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [selection, setSelection] = useState<[number, number] | null>(null);
-  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall" | "profolio" | "idea" | "structure" | "pitch" | "world">(props.initialView ?? "script");
+  const [view, setView] = useState<"script" | "cards" | "breakdown" | "stripboard" | "callsheet" | "shots" | "report" | "contacts" | "budget" | "storywall" | "profolio" | "idea" | "structure" | "pitch" | "world" | "review">(props.initialView ?? "script");
   // Breakdown: colour the tagged words in the script, and the words waiting to be tagged.
   const [showTags, setShowTags] = useState(true);
   const [tagTarget, setTagTarget] = useState<{ index: number; start: number; end: number; text: string } | null>(null);
@@ -887,6 +888,7 @@ export function Editor(props: EditorProps) {
       { id: "view.world", label: "World", checked: view === "world", run: () => setView("world") },
       { id: "view.structure", label: "Structure", checked: view === "structure", run: () => setView("structure") },
       { id: "view.storywall", label: "Story Wall", checked: view === "storywall", run: () => setView("storywall") },
+      { id: "view.review", label: "Review", checked: view === "review", run: () => setView("review") },
       { id: "view.pitch", label: "Pitch Pack", checked: view === "pitch", run: () => setView("pitch") },
       { id: "view.breakdown", label: "Breakdown", checked: view === "breakdown", run: () => setView("breakdown") },
       { id: "view.stripboard", label: "Stripboard", checked: view === "stripboard", run: () => setView("stripboard") },
@@ -1174,6 +1176,9 @@ export function Editor(props: EditorProps) {
         {view === "world" && <WorldView world={projectData.world} elements={document.elements} wall={projectData.storyWall} genre={projectData.idea?.genre ?? ""}
           isSeries={projectData.structure?.mode === "series" || Boolean(projectData.storyWall?.containers.some((item) => item.kind === "episode"))} readOnly={project.readOnly}
           onChange={(world) => commitData({ ...projectData, world }, false)} onJump={(index) => { setView("script"); focusElement(index); }} onOpenWall={() => setView("storywall")} onNotice={(text) => setNotice(text, 4000)}/>}
+        {view === "review" && <ReviewView data={projectData} rows={sceneIndex(document, projectData, layout)} elements={document.elements} pages={layout.pages.length} readOnly={project.readOnly}
+          aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} onChange={(review) => commitData({ ...projectData, review }, false)}
+          onJump={(index) => { setView("script"); focusElement(index); }} onNotice={(text) => setNotice(text, 5000)}/>}
         {view === "pitch" && <PitchView data={projectData} projectTitle={project.manifest.title} readOnly={project.readOnly} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")}
           onChange={(pitch) => commitData({ ...projectData, pitch }, false)} onOpenProfolio={() => setView("profolio")} onOpenWorld={() => setView("world")} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "structure" && <StructureView structure={projectData.structure} wall={projectData.storyWall} genre={projectData.idea?.genre ?? ""} logline={projectData.idea?.logline ?? ""}

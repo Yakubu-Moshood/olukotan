@@ -199,6 +199,8 @@ export interface ProjectData {
   world?: StoryWorld;
   structure?: StoryStructure;
   /** Pitch Pack: one-sheet, synopsis, treatment and pitch deck, built from the writer's own words. */
+  /** Review: self-coverage reports (the AI reader's coverage, with the writer's own ratings), newest last. */
+  review?: ScriptReview;
   pitch?: PitchPack;
   /** Named drafts: whole-project snapshots the writer saved (newest last). */
   drafts?: ProjectDraft[];
@@ -352,6 +354,7 @@ export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
     ...(value?.structure && value.structure.film && Array.isArray(value.structure.film.beats) ? { structure: value.structure } : {}),
     ...(value?.world && Array.isArray(value.world.locations) && Array.isArray(value.world.rules) ? { world: value.world } : {}),
     ...(value?.pitch && Array.isArray(value.pitch.comps) && Array.isArray(value.pitch.images) ? { pitch: value.pitch } : {}),
+    ...(value?.review && Array.isArray(value.review.reports) ? { review: value.review } : {}),
     ...(Array.isArray(value?.drafts) ? { drafts: value.drafts.filter((item: ProjectDraft) => item && typeof item.screenplay === "string" && typeof item.data === "string") } : {}),
     ...(typeof value?.currentDraftId === "string" ? { currentDraftId: value.currentDraftId } : {}),
     ...(typeof value?.draftOnTitlePage === "boolean" ? { draftOnTitlePage: value.draftOnTitlePage } : {}),
@@ -533,3 +536,27 @@ export interface PitchBible {
   /** Bible sections the writer left out. */
   skip: string[];
 }
+
+export type CoverageGrade = "Excellent" | "Good" | "Fair" | "Poor";
+export type CoverageArea = "Premise" | "Story" | "Structure" | "Characters" | "Dialogue" | "Pacing";
+export interface CoverageIssue {
+  id: string; title: string;
+  /** Scene numbers (1 = first scene) where it shows; only numbers that exist in the script are kept. */
+  scenes: number[]; cause: string; question: string;
+  status?: "fixed" | "disagree" | "later";
+}
+export interface CoverageReport {
+  id: string; createdAt: string; provider: string; format: string; focus: string;
+  /** The draft that was read (File → Drafts…), if any. */
+  draftId?: string; draftName?: string;
+  pages: number; scenes: number;
+  readerLogline: string; writerLogline: string;
+  grid: { area: CoverageArea; grade: CoverageGrade; why: string }[];
+  /** The writer's own ratings, given before reading the report (optional). */
+  selfGrid?: Partial<Record<CoverageArea, CoverageGrade>>;
+  strengths: string[]; issues: CoverageIssue[];
+  threads: { text: string; scenes: number[] }[];
+  formatChecks: { check: string; ok: boolean; note: string }[];
+  verdict?: "Recommend" | "Consider" | "Pass"; verdictWhy?: string;
+}
+export interface ScriptReview { schemaVersion: 1; reports: CoverageReport[]; showVerdict: boolean }
