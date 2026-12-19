@@ -41,6 +41,9 @@ type Dialog =
  * View → Story Wall: character-led scene cards on episode or act columns. The wall is saved inside the
  * project (projectData.storyWall) through onChange; the demo wall lives only in this component.
  */
+/** The single column of a character's whole story (One list layout). */
+const ONE_LIST = "__one-list__";
+
 export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings, onAiSettings, title, onChange, onJump, onNotice, onSaveText, readOnly, profolioCast, structure }: {
   /** The Structure stage, for the optional story beat tag on cards. */
   structure?: StoryStructure;
@@ -61,6 +64,8 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
   const [selected, setSelected] = useState<string | null>(null);
   // Per-device view choices (never stored in the project): story references beside scene numbers, and each column's card size.
   const [showRefs, setShowRefs] = useState(() => { try { return localStorage.getItem("olukotan-storywall-refs") === "shown"; } catch { return false; } });
+  const [oneList, setOneList] = useState(() => { try { return localStorage.getItem("olukotan-storywall-one-list") === "on"; } catch { return false; } });
+  const toggleOneList = () => setOneList((on) => { try { localStorage.setItem("olukotan-storywall-one-list", on ? "off" : "on"); } catch { /* still toggles */ } return !on; });
   const [showBeats, setShowBeats] = useState(() => { try { return localStorage.getItem("olukotan-storywall-beats") !== "hidden"; } catch { return true; } });
   const toggleBeats = () => setShowBeats((shown) => { try { localStorage.setItem("olukotan-storywall-beats", shown ? "hidden" : "shown"); } catch { /* still toggles */ } return !shown; });
   const toggleRefs = () => setShowRefs((shown) => { try { localStorage.setItem("olukotan-storywall-refs", shown ? "hidden" : "shown"); } catch { /* still toggles */ } return !shown; });
@@ -126,8 +131,10 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
   };
   const movements = [...new Set(wall.characters.flatMap((item) => item.movements))];
 
+  // A character's story as one list (whole chronology in a single column), or split into their movements.
   const columns: { id: string | null; name: string; cards: StoryWallCard[]; kind: string }[] = view === "character" && character
-    ? character.movements.map((name) => ({ id: name, name, kind: "movement", cards: chronologyFor(wall, character.id, name).filter(matches) }))
+    ? oneList ? [{ id: ONE_LIST, name: `${character.name} · whole story`, kind: "one-list", cards: chronologyFor(wall, character.id).filter(matches) }]
+      : character.movements.map((name) => ({ id: name, name, kind: "movement", cards: chronologyFor(wall, character.id, name).filter(matches) }))
     : [{ id: null, name: "Unassigned", kind: "unassigned", cards: cardsIn(wall, null).filter(matches) },
       ...(unassignedOnly ? [] : wall.containers.map((item) => ({ id: item.id, name: item.name, kind: item.kind, cards: cardsIn(wall, item.id).filter(matches) })))];
 
@@ -135,7 +142,12 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     event.preventDefault(); event.stopPropagation();
     const id = event.dataTransfer.getData("text/olukotan-card") || dragging; setDragging(null); setOver(null);
     if (!id || id === beforeId || !editable) return;
-    if (view === "character" && character && columnId) commit(moveInChronology(wall, id, character.id, columnId, beforeId));
+    if (view === "character" && character && columnId === ONE_LIST) {
+      // In the one list, a card keeps (or takes) the movement of the card it lands before, or of the last card.
+      const line = chronologyFor(wall, character.id).filter((card) => card.id !== id);
+      const target = (beforeId ? line.find((card) => card.id === beforeId) : line.at(-1))?.movement ?? wall.cards.find((card) => card.id === id)?.movement ?? character.movements[0];
+      commit(moveInChronology(wall, id, character.id, target, beforeId));
+    } else if (view === "character" && character && columnId) commit(moveInChronology(wall, id, character.id, columnId, beforeId));
     else commit(placeCard(wall, id, columnId, beforeId));
   };
   const allow = (key: string) => (event: DragEvent) => { if (!editable) return; event.preventDefault(); event.stopPropagation(); autoScroll(event); if (over !== key) setOver(key); };
@@ -258,7 +270,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
       <h4>{item.shortTitle || "Untitled scene"}</h4>
       {item.heading && item.heading !== item.shortTitle && <p className="sw-heading">{item.heading}</p>}
       <p className="sw-desc">{item.description ? <FormattedText text={item.description}/> : "No description yet."}</p>
-      <div className="sw-meta">{people.map((person) => <span key={person.id} className="sw-pill"><i style={{ background: person.color }}/>{person.name}</span>)}{item.sharedFrom?.length ? <span className="sw-pill">Shared scene</span> : null}{showBeats && item.beatId && beatTitle(structure, item.beatId) ? <span className="sw-pill sw-beat-pill" title="Story beat (Structure)">◆ {beatTitle(structure, item.beatId)}</span> : null}{item.source?.mode === "B" ? <span className="sw-pill" title={`Imported from ${item.source.filename}`}>Imported</span> : null}{item.source?.sceneId ? <span className="sw-pill">In script</span> : null}</div>
+      <div className="sw-meta">{columnId === ONE_LIST && item.movement ? <span className="sw-pill sw-movement-pill" title="Movement">{item.movement}</span> : null}{people.map((person) => <span key={person.id} className="sw-pill"><i style={{ background: person.color }}/>{person.name}</span>)}{item.sharedFrom?.length ? <span className="sw-pill">Shared scene</span> : null}{showBeats && item.beatId && beatTitle(structure, item.beatId) ? <span className="sw-pill sw-beat-pill" title="Story beat (Structure)">◆ {beatTitle(structure, item.beatId)}</span> : null}{item.source?.mode === "B" ? <span className="sw-pill" title={`Imported from ${item.source.filename}`}>Imported</span> : null}{item.source?.sceneId ? <span className="sw-pill">In script</span> : null}</div>
     </article>;
   };
 
@@ -313,7 +325,8 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
       <section className="sw-board-area">
         <div className="sw-toolbar"><div><span className="sw-eyebrow">{view === "character" ? "CHARACTER STORY" : "ARRANGEMENT"}</span>
           {view === "character" && character ? <div className="sw-character-head"><h3>{character.name} · story chronology</h3>
-            {editable && <button className="secondary" onClick={() => setDialog({ kind: "character-story", characterId: character.id })}><BookOpenText size={14}/> Import {character.name}'s story…</button>}</div> : <div className="sw-arrangements">
+            {editable && <button className="secondary" onClick={() => setDialog({ kind: "character-story", characterId: character.id })}><BookOpenText size={14}/> Import {character.name}'s story…</button>}
+            <div className="sw-layout-toggle" role="radiogroup" aria-label="Layout"><button role="radio" aria-checked={oneList} className={oneList ? "on" : ""} onClick={() => { if (!oneList) toggleOneList(); }}>One list</button><button role="radio" aria-checked={!oneList} className={!oneList ? "on" : ""} onClick={() => { if (oneList) toggleOneList(); }}>By movement</button></div></div> : <div className="sw-arrangements">
             <select aria-label="Arrangement" value={arrangement.id} onChange={(event) => commit(switchArrangement(wall, event.target.value))}>{wall.arrangements.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
             {editable && <>
               <button className="sw-mini" title="Copy this arrangement to try a different order" onClick={() => setDialog({ kind: "arrangement", mode: "duplicate", name: `${arrangement.name} (alternative)` })}><Copy size={13}/> Duplicate</button>
@@ -329,7 +342,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
           {view === "wall" && editable && <button className="secondary" onClick={() => setDialog({ kind: "container", name: `${wall.containers[0]?.kind === "act" ? "Act" : "Episode"} ${wall.containers.length + 1}` })}><Plus size={14}/> Add {wall.containers[0]?.kind === "act" ? "act" : "episode"}</button>}
         </div>
         <div className="sw-board" ref={board} onDragOver={(event) => { if (dragging) autoScroll(event); }} role="list" aria-label={view === "character" ? "Character chronology" : "Story wall"} style={{ ["--zoom" as string]: zoom / 100 }}>
-          {columns.map((column) => { const sizeKey = `${view}:${column.id ?? "unassigned"}`; const size = sizes[sizeKey] ?? "full"; const isEpisode = view === "wall" && Boolean(column.id); const numbered = isEpisode && hasScenes(wall, column.id!); return <section key={column.id ?? "unassigned"} className={`sw-column size-${size} ${column.kind === "unassigned" ? "unassigned" : ""} ${over === `z:${column.id}` ? "drop-into" : ""}`}
+          {columns.map((column) => { const sizeKey = `${view}:${column.id ?? "unassigned"}`; const size = sizes[sizeKey] ?? "full"; const isEpisode = view === "wall" && Boolean(column.id); const numbered = isEpisode && hasScenes(wall, column.id!); return <section key={column.id ?? "unassigned"} className={`sw-column size-${size} ${column.kind === "unassigned" || column.kind === "one-list" ? "unassigned" : ""} ${over === `z:${column.id}` ? "drop-into" : ""}`}
             aria-label={column.name} onDragOver={allow(`z:${column.id}`)} onDrop={(event) => drop(event, column.id, null)}>
             <div className="sw-column-head"><h4>{column.name}</h4><span>{column.cards.length}</span>
               {view === "wall" && column.id && editable && <span className="sw-column-tools">
