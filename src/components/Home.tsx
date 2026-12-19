@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Globe2, PenLine, LayoutList, Send, Lightbulb, UsersRound, Clock3, FilePlus2, FolderOpen, HardDrive, HelpCircle, Import, LayoutDashboard, MoreHorizontal, Pin, RotateCcw, Search, Settings, X } from "lucide-react";
+import { ChevronDown, ClipboardCheck, Globe2, PenLine, LayoutList, Send, Lightbulb, UsersRound, Clock3, FilePlus2, FolderOpen, HardDrive, HelpCircle, Import, LayoutDashboard, MoreHorizontal, Pin, RotateCcw, Search, Settings, X } from "lucide-react";
 import type { RecentProject } from "../types";
 import { CloudSyncPanel } from "./CloudSyncPanel";
 
@@ -8,7 +8,7 @@ const ALL_KEY = "olukotan-home-all-projects";
 const opened = (iso: string) => { const date = new Date(iso); return Number.isNaN(date.getTime()) ? "earlier" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }); };
 const labels: Record<string,string> = { local: "Local folder", "google-drive": "Google Drive", onedrive: "OneDrive", dropbox: "Dropbox", external: "External drive", unknown: "Unknown location" };
 
-export function Home({ recents, onCreate, onCreateStory, onCreateIdea, onCreateCast, onCreateWorld, onCreateStructure, onCreatePitch, onOpenProfolio, onImport, onOpen, onOpenRecent, onOpenStoryWall, onRemove, onPin, onReveal, onSettings, onHelp, webMode, drive }: {
+export function Home({ recents, onCreate, onCreateStory, onCreateIdea, onCreateCast, onCreateWorld, onCreateStructure, onCreatePitch, onCreateReview, onOpenProfolio, onImport, onOpen, onOpenRecent, onOpenStoryWall, onRemove, onPin, onReveal, onSettings, onHelp, webMode, drive }: {
   /** Opens the Help guide (the same one as Help → Olukotan Help inside a project). */
   onHelp?(): void;
   recents: RecentProject[]; onCreate(): void; onImport(): void; onOpen(): void; onOpenRecent(path: string): void;
@@ -23,7 +23,9 @@ export function Home({ recents, onCreate, onCreateStory, onCreateIdea, onCreateC
   /** World: start a new project on the world (locations, rules, history). */
   onCreateWorld?(): void;
   /** Pitch Pack: start a new project on the pitch documents. */
-  onCreatePitch?(): void; onOpenProfolio?(path: string): void;
+  onCreatePitch?(): void;
+  /** Review: open a project on the self-coverage screen. */
+  onCreateReview?(): void; onOpenProfolio?(path: string): void;
   onRemove(id: string): void; onPin(item: RecentProject): void; onReveal(path: string): void; onSettings(): void;
   webMode: boolean; drive: { configured: boolean; connected: boolean; busy: boolean; message: string; onConnect(): void; onSync(): void };
 }) {
@@ -45,7 +47,8 @@ export function Home({ recents, onCreate, onCreateStory, onCreateIdea, onCreateC
         {onCreateStructure && <button className="quick-card profolio-card" onClick={onCreateStructure}><LayoutList/><span><b className="stage-num">4</b><strong>Structure</strong><small><em>Find the shape of your story</em></small></span></button>}
         {onCreateStory && <button className="quick-card" onClick={onCreateStory}><LayoutDashboard/><span><b className="stage-num">5</b><strong>Story Wall</strong><small>Arrange the story in scene cards before the script</small></span></button>}
         <button className="quick-card profolio-card" onClick={onCreate}><PenLine/><span><b className="stage-num">6</b><strong>Script</strong><small><em>Write your screenplay</em></small></span></button>
-        {onCreatePitch && <button className="quick-card profolio-card" onClick={onCreatePitch}><Send/><span><b className="stage-num">7</b><strong>Pitch Pack</strong><small><em>Get it ready to send</em></small></span></button>}
+        {onCreateReview && <button className="quick-card profolio-card" onClick={onCreateReview}><ClipboardCheck/><span><b className="stage-num">7</b><strong>Review</strong><small><em>See your script as a reader does</em></small></span></button>}
+        {onCreatePitch && <button className="quick-card profolio-card" onClick={onCreatePitch}><Send/><span><b className="stage-num">8</b><strong>Pitch Pack</strong><small><em>Get it ready to send</em></small></span></button>}
       </div>
     </section>}
     <section className="quick-grid">

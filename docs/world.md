@@ -2,7 +2,7 @@
 
 *Build the world your story lives in.*
 
-World is step 3 of the flow: **Story Idea → Profolio → World → Structure → Story Wall → Script → Pitch Pack**. It's a working reference for films and series, which writers come back to while writing. It guides new writers but never fills anything in for them.
+World is step 3 of the flow: **Story Idea → Profolio → World → Structure → Story Wall → Script → Review → Pitch Pack**. It's a working reference for films and series, which writers come back to while writing. It guides new writers but never fills anything in for them.
 
 ## Where it lives
 
