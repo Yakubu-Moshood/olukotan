@@ -1101,7 +1101,6 @@ export function Editor(props: EditorProps) {
   };
 
   const scriptPane = <div className="page-wrap fd-wrap" style={{ ["--zoom" as string]: zoom / 100, ["--in" as string]: `calc(1in * ${zoom / 100})`, ["--line" as string]: `calc(${fontSize}pt * ${zoom / 100})` }}>
-    {project.readOnly && <div className="read-only">Read-only mode — this folder cannot be written to. Your original files are unchanged.</div>}
     <div ref={paper} tabIndex={-1} className={`fd-paper ${pageView ? "page-view" : "normal-view"}`} role="textbox" aria-label="Screenplay editor" aria-multiline="true"
       style={{ fontFamily, fontSize: `calc(${fontSize}pt * var(--zoom))` }}
       onKeyDown={async (event) => {
@@ -1150,6 +1149,7 @@ export function Editor(props: EditorProps) {
     <div className={`fd-body ${showChrome && showNavigator ? "with-nav" : ""} ${(showChrome && showProperties) || collabPanel ? "with-side" : ""}`}>
       {showChrome && showNavigator && <aside className="left-sidebar fd-nav"><div className="panel-heading"><span>Navigator</span><span className="hint">{sceneRows.length} scenes · {pages} pp</span></div><Navigator rows={sceneRows} activeSceneId={activeScene?.metadata?.sceneId} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/></aside>}
       <main className={`writing-area fd-main split-${split}`}>
+        {project.readOnly && <div className="read-only" role="note">{project.readOnlyReason ?? "Read-only mode — this folder cannot be written to. Your original files are unchanged."}</div>}
         {view === "cards" && <IndexCards rows={sceneRows} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/>}
         {view === "breakdown" && <BreakdownView sheets={breakdownSheets} onJump={(index) => focusElement(index)} onExport={() => void exportBreakdown()} readOnly={project.readOnly}
           onSetStoryDay={(sceneId, label) => updateScene(sceneId, { storyDay: label })}
@@ -1194,7 +1194,7 @@ export function Editor(props: EditorProps) {
         onChat={(text) => { const sent = session.current?.chat(text); if (sent) setChat((list) => [...list, sent]); }} onLeave={() => void leaveSession()} onClose={() => setCollabPanel(false)}/>}
     </div>
     {showChrome && toolbarPrefs.showStatusBar && <StatusBar hint={notice || hint} scene={activeSceneNumber ? `Scene ${activeSceneNumber}` : activeScene ? "Scene" : "No Scene"} page={pageLabel(activePage)} pages={pages} element={active ? ELEMENT_LABELS[active.type] : ""} caps={keys.caps} num={keys.num}
-      extra={<><span className="sb-save">{saving ? "Saving…" : dirty ? "Unsaved changes" : message || "Saved"}</span>{revisionSettings.enabled && activeRevision && <span className="revision-badge" style={{ background: activeRevision.colour }}>Revising: {activeRevision.name}</span>}{projectData.pageLock.locked && <span className="lock-badge">Pages locked</span>}{currentDraft && <button className="sb-draft" title="Your current draft. Open File → Drafts…" onClick={() => setDialog("drafts")}>{currentDraft.name}</button>}<span className="sb-words">{wordCount(visibleText(fountain.replace(/\/\*[\s\S]*?\*\//gu, " "))).toLocaleString()} words</span></>}/>}
+      extra={<><span className="sb-save">{project.readOnly ? "Read-only" : saving ? "Saving…" : dirty ? "Unsaved changes" : message || "Saved"}</span>{revisionSettings.enabled && activeRevision && <span className="revision-badge" style={{ background: activeRevision.colour }}>Revising: {activeRevision.name}</span>}{projectData.pageLock.locked && <span className="lock-badge">Pages locked</span>}{currentDraft && <button className="sb-draft" title="Your current draft. Open File → Drafts…" onClick={() => setDialog("drafts")}>{currentDraft.name}</button>}<span className="sb-words">{wordCount(visibleText(fountain.replace(/\/\*[\s\S]*?\*\//gu, " "))).toLocaleString()} words</span></>}/>}
 
     {contextMenu && <div className="element-context-menu" style={{ left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 230)), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 640)), maxHeight: "calc(100vh - 16px)", overflowY: "auto" }} role="menu" onMouseDown={(event) => event.preventDefault()} onClick={(event) => event.stopPropagation()}>
       <button role="menuitem" onClick={() => void clipboardAction("cut")} disabled={project.readOnly}>Cut <kbd>Ctrl+X</kbd></button><button role="menuitem" onClick={() => void clipboardAction("copy")}>Copy <kbd>Ctrl+C</kbd></button><button role="menuitem" onClick={() => void clipboardAction("paste")} disabled={project.readOnly}>Paste <kbd>Ctrl+V</kbd></button><button role="menuitem" onClick={() => void clipboardAction("selectAll")}>Select All <kbd>Ctrl+A</kbd></button>

@@ -6,16 +6,27 @@ import { ImportDialog } from "./components/ImportDialog";
 import { RestoreBackupFileDialog } from "./components/RestoreBackupFileDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { HelpDialog } from "./components/dialogs/FileDialogs";
-import { googleDrive } from "./google-drive";
+import { googleDrive, SignedOutError } from "./google-drive";
+import { reportText, syncAfterSave, syncEverything, type SaveSync } from "./lib/drive-sync";
+import { holdProject } from "./lib/project-lock";
+import { CHANGED_OUTSIDE, webDevice } from "./web-store";
 import { appVersion, openExternal, platform, installUpdate, saveFileAs } from "./platform";
 import { backupArchive, backupFileName } from "./lib/backup";
-import { keepAsDraft } from "./lib/recovery";
+import { differs, keepAsDraft } from "./lib/recovery";
 import { checkForUpdate, updateNow, type UpdateInfo } from "./lib/updates";
 import { migrateProjectData, type AppSettings, type ProjectData, type ProjectPayload, type RecentProject } from "./types";
 import type { Stationery } from "./lib/stationery";
 import { synchroniseSceneMetadata } from "./lib/screenplay-production";
 import { parseFountain, serializeFountain } from "./lib/screenplay-elements";
 
+/** What the status bar says after a save, for each way the Drive side can turn out. */
+const DRIVE_STATUS: Record<SaveSync, string> = {
+  synced: "Saved and synced to Drive",
+  "changed-elsewhere": "Saved on this device · Also changed in Drive: go to Home and tap Sync now to keep both",
+  "not-in-drive": "Saved on this device · Not in Drive",
+  waiting: "Saved on this device · Another device is still saving to Drive",
+  trouble: "Saved on this device · Drive needs a look: go to Home and tap Sync now",
+};
 const defaultSettings: AppSettings = { defaultProjectFolder: "", defaultAuthor: "", theme: "system", autosaveSeconds: 5, googleClientId: "", driveSyncEnabled: false };
 function errorText(reason: unknown) { return reason instanceof Error ? reason.message : String(reason); }
 
@@ -41,45 +52,61 @@ export default function App() {
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveMessage, setDriveMessage] = useState("");
   const contentRef = useRef(content); contentRef.current = content;
+  const projectRef = useRef(project); projectRef.current = project;
+  const dirtyRef = useRef(false);
+  const markDirty = (value: boolean) => { dirtyRef.current = value; setDirty(value); };
+  /** What the files held when last opened or saved here, and the stamp that proves nobody has changed them since. */
+  const lastSaved = useRef<{ content: string; data: ProjectData; stamp: number } | null>(null);
+  const savingNow = useRef<Promise<boolean> | null>(null);
   const dirtySinceRef = useRef(0);
   const projectDataRef = useRef<ProjectData>(migrateProjectData());
 
   const refresh = useCallback(async () => { try { setRecents(await platform.recents()); } catch { setRecents([]); } }, []);
   useEffect(() => { void refresh(); void platform.settings().then((value) => setSettings({ ...defaultSettings, ...value })).catch(() => undefined); }, [refresh]);
 
-  const enterProject = (value: ProjectPayload, join?: string) => {
+  const enterProject = (value: ProjectPayload, join?: string, adjust?: (data: ProjectData) => ProjectData) => {
     setJoinCode(join); setEditorKey((key) => key + 1);
-    setDirty(false); setMessage("");
+    markDirty(false); setMessage("");
     value.projectData = migrateProjectData(value.projectData);
+    lastSaved.current = { content: value.screenplay, data: value.projectData, stamp: value.modifiedAt };
+    if (adjust) { value.projectData = adjust(value.projectData); markDirty(true); }
     if (value.recovery) {
       const when = new Date(value.recovery.modifiedAt).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
       if (window.confirm(`Olukotan found unsaved work from ${when}. Restore it now?\n\nIf you choose Cancel, it is kept in File → Drafts.`)) {
         value.screenplay = value.recovery.content;
         if (value.recovery.projectData) value.projectData = migrateProjectData(value.recovery.projectData);
-        setDirty(true); setMessage("Recovered unsaved work");
-      } else if (!value.readOnly) { value.projectData = keepAsDraft(value.recovery, value.projectData); setDirty(true); setMessage("Unsaved work kept in File → Drafts"); }
+        markDirty(true); setMessage("Recovered unsaved work");
+      } else if (!value.readOnly) { value.projectData = keepAsDraft(value.recovery, value.projectData); markDirty(true); setMessage("Unsaved work kept in File → Drafts"); }
     } projectDataRef.current = value.projectData;
-    setProject(value); setContent(value.screenplay); setCreateOpen(false);
+    contentRef.current = value.screenplay; setProject(value); setContent(value.screenplay); setCreateOpen(false);
   };
 
   const syncDrive = async () => {
     if (!settings.googleClientId) { setSettingsOpen(true); return; }
     setDriveBusy(true); setDriveMessage("Connecting securely…");
     try {
-      const remoteProjects = await googleDrive.pull(settings.googleClientId); setDriveConnected(true);
-      let added = 0, updated = 0, conflicts = 0;
-      for (const remote of remoteProjects) {
-        try {
-          const local = await platform.openProject(remote.projectPath);
-          if (local.screenplay === remote.screenplay) { await platform.importProject(remote); continue; }
-          if (remote.modifiedAt > local.modifiedAt && window.confirm(`Google Drive has a newer copy of “${remote.manifest.title}”. Replace this device's offline copy?`)) {
-            await platform.importProject(remote); updated++;
-          } else conflicts++;
-        } catch { await platform.importProject(remote); added++; }
-      }
-      await refresh(); setDriveMessage(remoteProjects.length ? `${added} added, ${updated} updated${conflicts ? `, ${conflicts} kept local` : ""}.` : "Connected. No Olukotan projects are in Drive yet.");
-    } catch (reason) { setDriveMessage(errorText(reason)); }
-    finally { setDriveBusy(false); }
+      await googleDrive.connect(settings.googleClientId); wasConnected.current = true; setDriveConnected(true); setDriveMessage("Comparing this device with Drive…");
+      setDriveMessage(reportText(await syncEverything(webDevice, googleDrive,
+        (title) => window.confirm(`“${title}” is no longer in your Google Drive. Send it there again?\n\nIf you choose Cancel, it stays on this device only.`))));
+    } catch (reason) { driveTrouble(reason); }
+    finally { setDriveBusy(false); await refresh(); }
+  };
+  /** Says what went wrong with Drive on the home screen. Work on this device is never affected. */
+  const driveTrouble = (reason: unknown) => {
+    if (reason instanceof SignedOutError) setDriveConnected(false);
+    setDriveMessage(reason instanceof SignedOutError ? "Your Google sign-in has ended. Connect Drive again to carry on syncing. Your work is safe on this device." : errorText(reason));
+  };
+  /** After a save: sends the saved version to Drive in the background. Saves made meanwhile are sent together afterwards. */
+  const wasConnected = useRef(false);
+  const sending = useRef<{ again: boolean } | null>(null);
+  const sendToDrive = async (id: string) => {
+    if (sending.current) { sending.current.again = true; return; }
+    const say = (text: string) => { if (projectRef.current?.manifest.projectId === id) setMessage(text); };
+    const job = sending.current = { again: false };
+    try {
+      do { job.again = false; say("Saved on this device · Sending to Drive…"); say(DRIVE_STATUS[await syncAfterSave(webDevice, googleDrive, id)]); } while (job.again);
+    } catch (reason) { driveTrouble(reason); say(reason instanceof SignedOutError ? "Saved on this device · Drive disconnected" : "Saved on this device · Couldn't reach Drive"); }
+    finally { sending.current = null; }
   };
 
   const openFolder = async () => {
@@ -99,25 +126,56 @@ export default function App() {
     void appVersion().then((version) => version ? checkForUpdate(version) : null).then(setUpdate).catch(() => undefined);
   }, []);
 
-  /** Saves the open project. Resolves true when saved (or nothing needed saving), false when the save failed. */
-  const save = useCallback(async (): Promise<boolean> => {
-    if (!project || !dirty || project.readOnly) return true;
+  /**
+   * Somebody else saved this project while it was open here (another device through Drive for desktop, another window).
+   * Theirs goes on screen, ours becomes a draft in it: nothing is overwritten. Returns false when it was a false alarm
+   * (the files were touched, but hold what we last saved), so the save can simply go ahead.
+   */
+  const changedOutside = async (current: ProjectPayload): Promise<boolean> => {
+    const theirs = await platform.openProject(current.projectPath), last = lastSaved.current;
+    if (last && !differs({ content: last.content, projectData: last.data, modifiedAt: 0 }, theirs.screenplay, theirs.projectData)) { lastSaved.current = { ...last, stamp: theirs.modifiedAt }; return false; }
+    const mine = { content: contentRef.current, projectData: projectDataRef.current, modifiedAt: Date.now() };
+    await platform.writeVersion?.(current.projectPath, mine.content, mine.projectData, Math.max(1, settings.backupsToKeep ?? 20)).catch(() => undefined);
+    enterProject({ ...theirs, recovery: undefined }, undefined, (data) => keepAsDraft(mine, data, "My version", "The project was changed on another device or in another window while this was being written."));
+    window.alert(`“${current.manifest.title}” was changed on another device or in another window while it was open here.\n\nThat version is now on screen. Yours is safe in File → Drafts, as “My version”.`);
+    return true;
+  };
+
+  const saveOnce = async (current: ProjectPayload): Promise<boolean> => {
     setSaving(true); setMessage("");
     try {
-      const modifiedAt = await platform.save(project.projectPath, contentRef.current, project.modifiedAt, projectDataRef.current);
-      let savedProject: ProjectPayload = { ...project, screenplay: contentRef.current, projectData: projectDataRef.current, modifiedAt, recovery: undefined,
-        manifest: { ...project.manifest, updatedAt: new Date(modifiedAt).toISOString() } };
-      setProject(savedProject); setDirty(false); setMessage(platform.kind === "web" ? "Saved offline on this device" : "Saved locally");
-      if (platform.kind === "web" && settings.driveSyncEnabled && googleDrive.connected) {
-        setMessage("Saved offline · Syncing to Drive…");
-        try { savedProject = await googleDrive.push(settings.googleClientId, project, contentRef.current); await platform.importProject(savedProject); setProject(savedProject); setMessage("Saved offline and synced to Drive"); }
-        catch (reason) { setMessage("Saved offline · Drive sync needs attention"); window.alert(errorText(reason)); }
+      const saved = { content: contentRef.current, data: projectDataRef.current };
+      const store = () => platform.save(current.projectPath, saved.content, lastSaved.current?.stamp ?? current.modifiedAt, saved.data);
+      let stamp: number;
+      try { stamp = await store(); }
+      catch (reason) {
+        if (!errorText(reason).includes(CHANGED_OUTSIDE)) throw reason;
+        if (await changedOutside(current)) return false;
+        stamp = await store();
       }
+      if (projectRef.current?.projectPath === current.projectPath) {
+        lastSaved.current = { ...saved, stamp };
+        const updatedAt = new Date().toISOString();
+        setProject((now) => now?.projectPath === current.projectPath ? { ...now, modifiedAt: stamp, recovery: undefined, manifest: { ...now.manifest, updatedAt } } : now);
+        // Words typed while the save was running are not in it: they stay unsaved, and the next save picks them up.
+        if (contentRef.current === saved.content && projectDataRef.current === saved.data) markDirty(false); else dirtySinceRef.current = Date.now();
+      }
+      setMessage(platform.kind !== "web" ? "Saved locally" : wasConnected.current && !googleDrive.connected ? "Saved on this device · Drive disconnected" : "Saved on this device");
+      if (platform.kind === "web" && settings.driveSyncEnabled && googleDrive.connected) void sendToDrive(current.manifest.projectId);
       void refresh();
       return true;
     } catch (reason) { setMessage("Save stopped"); window.alert(errorText(reason)); return false; }
     finally { setSaving(false); }
-  }, [project, dirty, refresh, settings.driveSyncEnabled, settings.googleClientId]);
+  };
+  const saveOnceRef = useRef(saveOnce); saveOnceRef.current = saveOnce;
+  /** Saves the open project, one save at a time. Resolves true when saved (or nothing needed saving), false when the save failed. */
+  const save = useCallback(async (): Promise<boolean> => {
+    while (savingNow.current) await savingNow.current;
+    const current = projectRef.current;
+    if (!current || !dirtyRef.current || current.readOnly) return true;
+    const run = saveOnceRef.current(current); savingNow.current = run;
+    try { return await run; } finally { savingNow.current = null; }
+  }, []);
 
   useEffect(() => {
     if (!project || !dirty || project.readOnly) return;
@@ -129,6 +187,20 @@ export default function App() {
     return () => { clearTimeout(recoveryTimer); clearTimeout(saveTimer); };
   }, [content, dirty, project, save, settings.autosaveSeconds]);
   useEffect(() => { if (!dirty) dirtySinceRef.current = 0; }, [dirty]);
+
+  // Web and phone: one tab writes at a time. A second one can read, so neither can save over the other.
+  const openId = project?.manifest.projectId;
+  useEffect(() => {
+    if (!openId || platform.kind !== "web") return;
+    let left = false, release: (() => void) | null = null;
+    void (async () => {
+      // The last screen, or a sync, may take a moment to let go.
+      for (let attempt = 0; attempt < 6 && !left && !release; attempt++) { if (attempt) await new Promise((next) => setTimeout(next, 500)); release = await holdProject(openId); }
+      if (left) release?.();
+      else if (!release) setProject((now) => now?.manifest.projectId === openId ? { ...now, readOnly: true, readOnlyReason: "This project is open in another tab, or still syncing, so it can't be changed here. Close it there, then open it again from Home." } : now);
+    })().catch(() => undefined);
+    return () => { left = true; release?.(); };
+  }, [openId]);
 
   // Automatic backups: a timed copy in the project's versions folder whenever the script has changed.
   const projectPath = project?.projectPath; const readOnly = project?.readOnly;
@@ -192,9 +264,9 @@ export default function App() {
     onJoinSession={async (code) => {
       try { const folder = await pickFolder("Where should the shared script be kept?"); if (!folder) return; await createWith(`Shared script ${code}`, folder, "", migrateProjectData(), code); }
       catch (reason) { window.alert(errorText(reason)); }
-    }} content={content} dirty={dirty} saving={saving} message={message}
-    onChange={(value) => { setContent(value); setDirty(true); setMessage(""); }} onSave={() => save()}
-    onProjectDataChange={(value) => { projectDataRef.current = value; setProject((current) => current ? { ...current, projectData: value } : current); setDirty(true); setMessage(""); }}
+    }} content={content} dirty={dirty && !project.readOnly} saving={saving} message={message}
+    onChange={(value) => { contentRef.current = value; setContent(value); markDirty(true); setMessage(""); }} onSave={() => save()}
+    onProjectDataChange={(value) => { projectDataRef.current = value; setProject((current) => current ? { ...current, projectData: value } : current); markDirty(true); setMessage(""); }}
     onExported={(entry) => { setProject((current) => current ? { ...current, manifest: { ...current.manifest, exportHistory: [...current.manifest.exportHistory, entry] } } : current); void platform.recordExport(project.projectPath, entry); setMessage(`Exported ${entry.format.toUpperCase()}`); }}
     onHome={(decided) => { if (decided || !dirty || window.confirm("Leave the editor? Your recovery copy will remain available.")) { setProject(null); void refresh(); } }}
     onReveal={() => void platform.reveal(project.projectPath)} />{updateToast}</>;

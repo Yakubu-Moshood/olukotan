@@ -388,6 +388,9 @@ export interface ProjectPayload {
   screenplay: string;
   projectPath: string;
   readOnly: boolean;
+  /** Why, when it isn't the folder (the project is open in another tab). */
+  readOnlyReason?: string;
+  /** Changes with every save. Handed back when saving, so a project changed by someone else is never overwritten. */
   modifiedAt: number;
   /** Unsaved work found on opening. projectData is missing in copies written by older versions, which kept only the script. */
   recovery?: { content: string; modifiedAt: number; projectData?: ProjectData };

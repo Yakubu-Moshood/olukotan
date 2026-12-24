@@ -66,7 +66,7 @@ export function Home({ recents, onCreate, onCreateStory, onCreateIdea, onCreateC
     </section>
     {webMode && <CloudSyncPanel {...drive} onSettings={onSettings}/>} 
     <section className="recent-section"><div className="section-title"><div><p className="eyebrow">Continue writing</p><h2>Recent projects</h2></div><Clock3 size={21}/></div>
-      {recents.length === 0 ? <div className="empty-state"><div className="empty-icon"><HardDrive/></div><h3>No recent projects yet</h3><p>Create a project or open an existing Olukotan folder. Nothing is uploaded.</p></div> :
+      {recents.length === 0 ? <div className="empty-state"><div className="empty-icon"><HardDrive/></div><h3>No recent projects yet</h3><p>Create a project or open an existing Olukotan folder. Nothing leaves this device unless you connect Drive.</p></div> :
       <>
       <div className="recent-grid">{sorted.slice(0, TOP).map((item) => <article className="project-card" key={item.projectId} onDoubleClick={() => onOpenRecent(item.path)}>
         <div className="project-card-top"><span className="storage-pill"><HardDrive size={13}/>{labels[item.storageMode] ?? "Folder"}</span><div className="card-menu"><button className="icon-button" title={item.pinned ? "Unpin" : "Pin"} onClick={() => onPin(item)}><Pin size={16} fill={item.pinned ? "currentColor" : "none"}/></button><button className="icon-button" title={removeTitle} aria-label={`${webMode ? "Delete" : "Remove"} ${item.title}${webMode ? " from this device" : " from recents"}`} onClick={() => remove(item)}>{webMode ? <Trash2 size={16}/> : <X size={17}/>}</button></div></div>
