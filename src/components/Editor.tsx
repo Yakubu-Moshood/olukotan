@@ -1101,7 +1101,7 @@ export function Editor(props: EditorProps) {
   };
 
   const scriptPane = <div className="page-wrap fd-wrap" style={{ ["--zoom" as string]: zoom / 100, ["--in" as string]: `calc(1in * ${zoom / 100})`, ["--line" as string]: `calc(${fontSize}pt * ${zoom / 100})` }}>
-    {project.readOnly && <div className="read-only">Read-only mode — this folder cannot be written to. Your original files are unchanged.</div>}
+    {project.readOnly && <div className="read-only">{project.readOnlyReason ?? "Read-only mode — this folder cannot be written to. Your original files are unchanged."}</div>}
     <div ref={paper} tabIndex={-1} className={`fd-paper ${pageView ? "page-view" : "normal-view"}`} role="textbox" aria-label="Screenplay editor" aria-multiline="true"
       style={{ fontFamily, fontSize: `calc(${fontSize}pt * var(--zoom))` }}
       onKeyDown={async (event) => {

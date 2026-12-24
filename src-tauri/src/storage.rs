@@ -39,6 +39,13 @@ fn modified_millis(path: &Path) -> AppResult<u64> {
     Ok(fs::metadata(path)?.modified()?.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64)
 }
 
+/// Changes whenever the script or the planning file does, whoever wrote them (this app, Google Drive for desktop, a text editor).
+/// The app hands it back when saving, so work that arrived from another device is never overwritten. Small enough for a JavaScript number.
+fn save_stamp(root: &Path) -> AppResult<u64> {
+    let data = root.join(PROJECT_DATA);
+    Ok(modified_millis(&root.join(SCREENPLAY))? + if data.is_file() { modified_millis(&data)? } else { 0 })
+}
+
 fn atomic_write(path: &Path, bytes: &[u8]) -> AppResult<()> {
     let temp = path.with_extension(format!("{}.tmp", path.extension().and_then(|v| v.to_str()).unwrap_or("file")));
     let backup = path.with_extension(format!("{}.bak", path.extension().and_then(|v| v.to_str()).unwrap_or("file")));
@@ -123,9 +130,9 @@ pub fn open(root: &Path) -> AppResult<ProjectPayload> {
         let path = root.join(name); if !path.exists() { let _ = atomic_write(&path, default.as_bytes()); }
     }
     for name in ["research", "attachments", "versions", "exports", "recovery"] { let _ = fs::create_dir(root.join(name)); }
-    let modified_at = modified_millis(&script_path)?;
+    let script_saved = modified_millis(&script_path)?;
     let recovery_path = root.join("recovery").join("unsaved.fountain");
-    let recovery = if recovery_path.is_file() && modified_millis(&recovery_path)? > modified_at {
+    let recovery = if recovery_path.is_file() && modified_millis(&recovery_path)? > script_saved {
         let content = fs::read_to_string(&recovery_path)?;
         // Copies written before December 2026 hold only the script.
         let data: Option<serde_json::Value> = fs::read_to_string(root.join("recovery").join(RECOVERY_DATA)).ok().and_then(|text| serde_json::from_str(&text).ok());
@@ -134,14 +141,14 @@ pub fn open(root: &Path) -> AppResult<ProjectPayload> {
         } else { None }
     } else { None };
     let read_only = fs::OpenOptions::new().append(true).open(&script_path).is_err();
-    Ok(ProjectPayload { manifest, screenplay, project_path: root.to_string_lossy().to_string(), read_only, modified_at, recovery, project_data })
+    Ok(ProjectPayload { manifest, screenplay, project_path: root.to_string_lossy().to_string(), read_only, modified_at: save_stamp(root)?, recovery, project_data })
 }
 
 pub fn save(root: &Path, content: &str, expected_modified_at: u64, project_data: &serde_json::Value) -> AppResult<u64> {
     let path = root.join(SCREENPLAY);
-    let actual = modified_millis(&path)?;
-    if expected_modified_at > 0 && actual != expected_modified_at {
-        return Err(AppError::Validation("The screenplay changed outside Olukotan. Saving stopped so neither version is overwritten. Reopen the project to compare the files.".into()));
+    if expected_modified_at > 0 && save_stamp(root)? != expected_modified_at {
+        // App.tsx looks for "changed outside this window".
+        return Err(AppError::Validation("This project was changed outside this window.".into()));
     }
     atomic_write(&path, content.as_bytes())?;
     atomic_write(&root.join(PROJECT_DATA), serde_json::to_string_pretty(project_data)?.as_bytes())?;
@@ -149,7 +156,7 @@ pub fn save(root: &Path, content: &str, expected_modified_at: u64, project_data:
     let mut manifest: ProjectManifest = serde_json::from_str(&fs::read_to_string(root.join(MANIFEST))?)?;
     manifest.updated_at = Utc::now().to_rfc3339();
     atomic_write(&root.join(MANIFEST), serde_json::to_string_pretty(&manifest)?.as_bytes())?;
-    modified_millis(&path)
+    save_stamp(root)
 }
 
 /// A copy of unsaved work: the script and everything planned around it. The script goes last, because its time is what says how new the copy is.
@@ -186,6 +193,25 @@ mod tests {
     fn detects_synced_locations() {
         assert_eq!(storage_mode(Path::new(r"C:\Users\Writer\Google Drive\Scripts")), "google-drive");
         assert_eq!(storage_mode(Path::new(r"C:\Users\Writer\OneDrive\Scripts")), "onedrive");
+    }
+    #[test]
+    fn never_saves_over_planning_or_a_script_changed_elsewhere() {
+        let parent = std::env::temp_dir().join(format!("olukotan-changed-{}", Uuid::new_v4()));
+        fs::create_dir_all(&parent).unwrap();
+        let root = PathBuf::from(create(&parent, "Changed".into(), "feature-film".into(), "Me".into()).unwrap().project_path);
+        let opened = open(&root).unwrap();
+        let pause = || std::thread::sleep(std::time::Duration::from_millis(20));
+        pause();
+        let stamp = save(&root, "one", opened.modified_at, &opened.project_data).unwrap();
+        let stamp = save(&root, "two", stamp, &opened.project_data).unwrap(); // saving again and again is fine
+        for file in [PROJECT_DATA, SCREENPLAY] {
+            let stamp = if file == PROJECT_DATA { stamp } else { open(&root).unwrap().modified_at };
+            pause();
+            fs::write(root.join(file), "{\"from\":\"the phone\"}").unwrap();
+            assert!(save(&root, "mine", stamp, &opened.project_data).unwrap_err().to_string().contains("changed outside this window"));
+            assert_eq!(fs::read_to_string(root.join(file)).unwrap(), "{\"from\":\"the phone\"}");
+        }
+        fs::remove_dir_all(parent).unwrap();
     }
     #[test]
     fn recovers_planning_as_well_as_the_script() {

@@ -18,7 +18,6 @@ export interface OlukotanPlatform {
   settings(): Promise<AppSettings>;
   saveSettings(settings: AppSettings): Promise<void>;
   reveal(path: string): Promise<void>;
-  importProject(payload: ProjectPayload): Promise<void>;
   recordExport(path: string, entry: { format: ExportFormat; path: string; exportedAt: string }): Promise<void>;
   /** Automatic timed backups (desktop only): kept in the project's versions folder. */
   writeVersion?(path: string, content: string, projectData: ProjectData, keep: number): Promise<void>;
@@ -32,7 +31,7 @@ const webPlatform: OlukotanPlatform = {
   kind: "web",
   async chooseFolder() { return "This device"; },
   createProject: (input) => webStore.create(input), openProject: (path) => webStore.open(path),
-  save: (path, content, _expectedModifiedAt, projectData) => webStore.save(path, content, projectData), recover: (path, content, projectData) => webStore.recovery(path, content, projectData),
+  save: (path, content, expectedModifiedAt, projectData) => webStore.save(path, content, projectData, expectedModifiedAt), recover: (path, content, projectData) => webStore.recovery(path, content, projectData),
   discardRecovery: (path) => webStore.discardRecovery(path), recents: () => webStore.recents(),
   removeRecent: (id) => webStore.remove(id), pinRecent: (id, pinned) => webStore.pin(id, pinned),
   async settings() {
@@ -43,7 +42,7 @@ const webPlatform: OlukotanPlatform = {
     if (builtIn && !merged.googleClientId) return { ...merged, googleClientId: builtIn, driveSyncEnabled: true };
     return merged;
   }, saveSettings: (value) => webStore.saveSettings(value),
-  reveal: (path) => webStore.exportProject(path), importProject: (payload) => webStore.importProject(payload),
+  reveal: (path) => webStore.exportProject(path),
   recordExport: (path, entry) => webStore.recordExport(path, entry),
 };
 
@@ -61,7 +60,6 @@ const desktopPlatform: OlukotanPlatform = {
   async settings() { const { invoke } = await import("@tauri-apps/api/core"); return { ...defaults, ...await invoke<AppSettings>("get_settings") }; },
   async saveSettings(settings) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("save_settings", { settings }); },
   async reveal(projectPath) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("reveal_in_explorer", { projectPath }); },
-  async importProject() { throw new Error("Drive import is available in the web companion."); },
   async recordExport(projectPath, entry) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("record_export", { projectPath, entry }); },
   async writeVersion(projectPath, content, projectData, keep) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("write_version", { projectPath, content, projectData, keep }); },
   async listVersions(projectPath) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("list_versions", { projectPath }); },
