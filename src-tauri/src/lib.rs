@@ -36,7 +36,7 @@ fn save_screenplay(project_path: String, content: String, expected_modified_at: 
 }
 
 #[tauri::command]
-fn write_recovery(project_path: String, content: String) -> AppResult<()> { storage::write_recovery(&storage::path(project_path), &content) }
+fn write_recovery(project_path: String, content: String, project_data: serde_json::Value) -> AppResult<()> { storage::write_recovery(&storage::path(project_path), &content, &project_data) }
 
 #[tauri::command]
 fn discard_recovery(project_path: String) -> AppResult<()> { storage::discard_recovery(&storage::path(project_path)) }

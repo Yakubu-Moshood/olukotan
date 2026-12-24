@@ -335,10 +335,17 @@ export interface BreakdownItem { id: string; category: string; name: string; not
 
 export const defaultProjectData = (): ProjectData => ({ schemaVersion: 1, screenplaySettings: defaultScreenplaySettings(), scenes: [], revisionSets: [], beats: [], pageLock: { locked: false, pageStarts: [] }, productionSnapshots: [] });
 
+const KNOWN_DATA = new Set<string>(["schemaVersion", "scenes", "revisionSets", "beats", "pageLock", "importSource", "breakdown", "schedule", "shots", "storyWall", "profolio", "idea",
+  "structure", "world", "pitch", "review", "drafts", "currentDraftId", "draftOnTitlePage", "elementStyles", "font", "headerFooter", "moresContinueds", "smartType", "macros", "bookmarks",
+  "voices", "customWords", "pageLayout", "productionSnapshots", "screenplaySettings"] satisfies (keyof ProjectData)[]);
+
 export function migrateProjectData(value?: Partial<ProjectData>): ProjectData {
   const defaults = defaultProjectData();
   const settings = value?.screenplaySettings;
+  // Parts this version doesn't know (written by a newer one on another device) are carried along untouched, never dropped.
+  const unknown = Object.fromEntries(Object.entries(value ?? {}).filter(([key]) => !KNOWN_DATA.has(key)));
   return {
+    ...unknown,
     schemaVersion: 1,
     scenes: Array.isArray(value?.scenes) ? value.scenes : [],
     revisionSets: Array.isArray(value?.revisionSets) ? value.revisionSets : [],
@@ -382,7 +389,8 @@ export interface ProjectPayload {
   projectPath: string;
   readOnly: boolean;
   modifiedAt: number;
-  recovery?: { content: string; modifiedAt: number };
+  /** Unsaved work found on opening. projectData is missing in copies written by older versions, which kept only the script. */
+  recovery?: { content: string; modifiedAt: number; projectData?: ProjectData };
   projectData?: ProjectData;
 }
 

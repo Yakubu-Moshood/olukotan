@@ -9,7 +9,8 @@ export interface OlukotanPlatform {
   createProject(input: CreateProjectInput): Promise<ProjectPayload>;
   openProject(path: string): Promise<ProjectPayload>;
   save(path: string, content: string, expectedModifiedAt: number, projectData: ProjectData): Promise<number>;
-  recover(path: string, content: string): Promise<void>;
+  /** Keeps a copy of unsaved work: the script and everything planned around it. */
+  recover(path: string, content: string, projectData: ProjectData): Promise<void>;
   discardRecovery(path: string): Promise<void>;
   recents(): Promise<RecentProject[]>;
   removeRecent(id: string): Promise<void>;
@@ -31,8 +32,8 @@ const webPlatform: OlukotanPlatform = {
   kind: "web",
   async chooseFolder() { return "This device"; },
   createProject: (input) => webStore.create(input), openProject: (path) => webStore.open(path),
-  save: (path, content, _expectedModifiedAt, projectData) => webStore.save(path, content, projectData), recover: (path, content) => webStore.recovery(path, content),
-  async discardRecovery(path) { webStore.discardRecovery(path); }, recents: () => webStore.recents(),
+  save: (path, content, _expectedModifiedAt, projectData) => webStore.save(path, content, projectData), recover: (path, content, projectData) => webStore.recovery(path, content, projectData),
+  discardRecovery: (path) => webStore.discardRecovery(path), recents: () => webStore.recents(),
   removeRecent: (id) => webStore.remove(id), pinRecent: (id, pinned) => webStore.pin(id, pinned),
   async settings() {
     const stored = await webStore.settings();
@@ -52,7 +53,7 @@ const desktopPlatform: OlukotanPlatform = {
   async createProject(input) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("create_project", { parentPath: input.parentPath, title: input.title, projectType: input.projectType, author: input.author }); },
   async openProject(projectPath) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("open_project", { projectPath }); },
   async save(projectPath, content, expectedModifiedAt, projectData) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("save_screenplay", { projectPath, content, expectedModifiedAt, projectData }); },
-  async recover(projectPath, content) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("write_recovery", { projectPath, content }); },
+  async recover(projectPath, content, projectData) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("write_recovery", { projectPath, content, projectData }); },
   async discardRecovery(projectPath) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("discard_recovery", { projectPath }); },
   async recents() { const { invoke } = await import("@tauri-apps/api/core"); return invoke("recent_projects"); },
   async removeRecent(projectId) { const { invoke } = await import("@tauri-apps/api/core"); return invoke("remove_recent", { projectId }); },
@@ -111,7 +112,7 @@ export async function setWindowTitle(title: string): Promise<void> {
   try { const { getCurrentWindow } = await import("@tauri-apps/api/window"); await getCurrentWindow().setTitle(title); } catch { /* title is cosmetic */ }
 }
 
-/** The installed app's version (desktop), or null on the web where the newest version always loads. */
+/** The installed app's version (desktop), or null on the web, where the build itself says which one it is (see checkForWebUpdate). */
 export async function appVersion(): Promise<string | null> {
   if (!isTauri) return null;
   const { getVersion } = await import("@tauri-apps/api/app");

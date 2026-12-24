@@ -42,3 +42,14 @@ export async function updateNow(info: UpdateInfo, onStatus: (text: string) => vo
   await deps.openExternal(info.downloadUrl);
   return "downloaded";
 }
+
+/** Which build a web or phone copy is. */
+export interface WebBuild { time: string; commit: string }
+
+/** The newer web release, or null when this copy is the latest. Throws when the site can't be reached. */
+export async function checkForWebUpdate(current: WebBuild, fetcher: typeof fetch = fetch): Promise<WebBuild | null> {
+  const response = await fetcher("./version.json", { cache: "no-store" });
+  if (!response.ok) throw new Error(`The site answered ${response.status}`);
+  const latest = await response.json() as WebBuild;
+  return latest.commit !== current.commit && Date.parse(latest.time) > Date.parse(current.time) ? latest : null;
+}

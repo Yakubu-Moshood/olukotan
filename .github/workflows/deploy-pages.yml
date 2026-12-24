@@ -27,12 +27,19 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+
+      # Nothing reaches the live site unless every test passes.
+      - name: Test
+        run: npm test
 
       - name: Build web companion
         run: npm run build
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+
+      - name: Check offline and update files
+        run: npm run test:pwa
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

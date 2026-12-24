@@ -80,7 +80,7 @@ const GUIDE: [string, string][] = [
   ["Structure", "View → Index Cards and Story Wall help outline (Story Wall also holds sticky notes, which used to be the Beat Board). Tools → Show Navigator lists scenes with page counts; drag to reorder."],
   ["Co-writing", "Tools → CollaboWriter → Start a Session shares a code. A partner chooses Join a Session and enters it. Set up the co-writing service in Tools → Options → Co-writing."],
   ["Updates", "On Windows, Settings (the gear on the home screen) → Updates, or Help → Check for Updates… in a project, shows your version and downloads a newer installer; your scripts are kept. The phone and web version updates by itself when you close it fully and open it again."],
-  ["Your files", "Each project is a normal folder with a Fountain text file. Save it inside your Google Drive folder to keep it in Drive. File → Backup makes a ZIP copy any time."],
+  ["Your files", "Each project is a normal folder with a Fountain text file. Save it inside your Google Drive folder to keep it in Drive. File → Backup makes a ZIP of the whole project any time; Restore a backup on the home screen brings it back as a new project."],
 ];
 
 export function HelpDialog({ onClose }: { onClose(): void }) {

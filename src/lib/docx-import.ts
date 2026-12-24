@@ -12,12 +12,12 @@ async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-/** Minimal ZIP reader (stored + deflate), enough for Office documents. */
-export async function readZip(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
+/** Minimal ZIP reader (stored + deflate), enough for Office documents and Olukotan backups. Only the wanted files are unpacked. */
+export async function readZip(bytes: Uint8Array, wanted = /^word\/(?:document|styles)\.xml$/u, notZip = "This file is not a valid Word document (it isn't a ZIP package). Nothing was imported."): Promise<Map<string, Uint8Array>> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let eocd = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-  if (eocd < 0) throw new Error("This file is not a valid Word document (it isn't a ZIP package). Nothing was imported.");
+  if (eocd < 0) throw new Error(notZip);
   const count = view.getUint16(eocd + 10, true);
   let offset = view.getUint32(eocd + 16, true);
   const files = new Map<string, Uint8Array>();
@@ -31,7 +31,7 @@ export async function readZip(bytes: Uint8Array): Promise<Map<string, Uint8Array
     const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
     const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
     const raw = bytes.subarray(start, start + compressed);
-    if (/^word\/(?:document|styles)\.xml$/u.test(name)) files.set(name, method === 0 ? raw : method === 8 ? await inflateRaw(raw) : new Uint8Array());
+    if (wanted.test(name)) files.set(name, method === 0 ? raw : method === 8 ? await inflateRaw(raw) : new Uint8Array());
     offset += 46 + nameLength + extraLength + commentLength;
   }
   return files;

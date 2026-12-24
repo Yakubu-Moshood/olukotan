@@ -68,6 +68,7 @@ impl Database {
                 "defaultProjectFolder" => settings.default_project_folder = value,
                 "defaultAuthor" => settings.default_author = value,
                 "theme" if matches!(value.as_str(), "system" | "light" | "dark") => settings.theme = value,
+                "more" => settings.more = serde_json::from_str(&value).unwrap_or_default(),
                 "autosaveSeconds" => settings.autosave_seconds = value.parse().unwrap_or(5).clamp(2, 60),
                 _ => {}
             }
@@ -80,9 +81,26 @@ impl Database {
         let transaction = connection.transaction()?;
         for (key, value) in [
             ("defaultProjectFolder", settings.default_project_folder.clone()), ("defaultAuthor", settings.default_author.clone()),
-            ("theme", settings.theme.clone()), ("autosaveSeconds", settings.autosave_seconds.clamp(2, 60).to_string())
+            ("theme", settings.theme.clone()), ("autosaveSeconds", settings.autosave_seconds.clamp(2, 60).to_string()),
+            ("more", serde_json::to_string(&settings.more)?)
         ] { transaction.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value])?; }
         transaction.commit()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn keeps_every_setting_across_restarts() {
+        let path = std::env::temp_dir().join(format!("olukotan-settings-{}.sqlite", uuid::Uuid::new_v4()));
+        let given = serde_json::json!({ "defaultProjectFolder": "C:/Scripts", "defaultAuthor": "Me", "theme": "dark", "autosaveSeconds": 7,
+            "backupMinutes": 10, "zoom": 1.25, "collaboratorName": "Ade", "toolbar": { "showRuler": false } });
+        let settings: AppSettings = serde_json::from_value(given.clone()).unwrap();
+        Database::new(path.clone()).unwrap().save_settings(&settings).unwrap();
+        let read = Database::new(path.clone()).unwrap().get_settings().unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), given);
+        let _ = std::fs::remove_file(path);
     }
 }

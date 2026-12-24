@@ -1,3 +1,4 @@
+import { differs, type Recovery } from "./lib/recovery";
 import { approximatePageCount, projectFolderName } from "./lib/screenplay";
 import { defaultProjectData, migrateProjectData, type AppSettings, type CreateProjectInput, type ProjectData, type ProjectManifest, type ProjectPayload, type RecentProject } from "./types";
 
@@ -38,6 +39,24 @@ function recentFromStored(value: StoredProject): RecentProject {
     pinned: value.pinned, pageCount: approximatePageCount(screenplay) };
 }
 
+const recoveryKey = (path: string) => `olukotan-recovery:${path}`;
+/** Unsaved work for a project. Kept beside the settings because planning with pictures is too big for localStorage, where older versions kept the script alone. */
+async function readRecovery(path: string): Promise<Recovery | undefined> {
+  const stored = await request<Recovery | undefined>("readonly", SETTINGS, (store) => store.get(recoveryKey(path)));
+  if (stored) return stored;
+  const old = localStorage.getItem(recoveryKey(path));
+  if (!old) return undefined;
+  try { return JSON.parse(old) as Recovery; } catch { localStorage.removeItem(recoveryKey(path)); return undefined; }
+}
+
+let keepAsked = false;
+/** Asks the browser not to clear Olukotan's projects when the device runs short of space. */
+async function keepStorage() {
+  if (keepAsked) return;
+  keepAsked = true;
+  try { await navigator.storage?.persist?.(); } catch { /* the browser decides; saving works either way */ }
+}
+
 export const webStore = {
   async create(input: CreateProjectInput): Promise<ProjectPayload> {
     const now = new Date().toISOString(); const id = crypto.randomUUID();
@@ -60,10 +79,8 @@ export const webStore = {
     stored.lastOpenedAt = new Date().toISOString();
     await request<IDBValidKey>("readwrite", PROJECTS, (store) => store.put(stored));
     const payload = structuredClone(stored.payload);
-    const savedRecovery = localStorage.getItem(`olukotan-recovery:${path}`);
-    if (savedRecovery) {
-      try { const recovery = JSON.parse(savedRecovery) as { content: string; modifiedAt: number }; if (recovery.modifiedAt > payload.modifiedAt && recovery.content !== payload.screenplay) payload.recovery = recovery; } catch { localStorage.removeItem(`olukotan-recovery:${path}`); }
-    }
+    const recovery = await readRecovery(path);
+    if (recovery && recovery.modifiedAt > payload.modifiedAt && differs(recovery, payload.screenplay, payload.projectData)) payload.recovery = recovery;
     payload.projectData = migrateProjectData(payload.projectData); return payload;
   },
   async save(path: string, content: string, projectData: ProjectData): Promise<number> {
@@ -72,21 +89,31 @@ export const webStore = {
     if (!stored) throw new Error("The local project copy is missing.");
     const modifiedAt = Date.now(); stored.payload.screenplay = content; stored.payload.projectData = migrateProjectData(projectData); stored.payload.modifiedAt = modifiedAt;
     stored.payload.manifest.updatedAt = new Date(modifiedAt).toISOString(); stored.lastOpenedAt = stored.payload.manifest.updatedAt;
-    await request<IDBValidKey>("readwrite", PROJECTS, (store) => store.put(stored)); localStorage.removeItem(`olukotan-recovery:${path}`); return modifiedAt;
+    await request<IDBValidKey>("readwrite", PROJECTS, (store) => store.put(stored)); await this.discardRecovery(path); void keepStorage(); return modifiedAt;
   },
   async recents(): Promise<RecentProject[]> {
     const values = await request<StoredProject[]>("readonly", PROJECTS, (store) => store.getAll());
     return values.map(recentFromStored).sort((a,b) => Number(b.pinned)-Number(a.pinned) || b.lastOpenedAt.localeCompare(a.lastOpenedAt));
   },
-  async remove(id: string) { await request<undefined>("readwrite", PROJECTS, (store) => store.delete(id)); },
+  /** Deletes a project from this browser, for good. The caller must have asked first. */
+  async remove(id: string) {
+    const stored = await request<StoredProject | undefined>("readonly", PROJECTS, (store) => store.get(id));
+    await request<undefined>("readwrite", PROJECTS, (store) => store.delete(id));
+    if (stored) await this.discardRecovery(stored.payload.projectPath);
+  },
   async pin(id: string, pinned: boolean) {
     const stored = await request<StoredProject | undefined>("readonly", PROJECTS, (store) => store.get(id)); if (!stored) return;
     stored.pinned = pinned; await request<IDBValidKey>("readwrite", PROJECTS, (store) => store.put(stored));
   },
   async settings(): Promise<AppSettings | undefined> { return request<AppSettings | undefined>("readonly", SETTINGS, (store) => store.get("application")); },
   async saveSettings(value: AppSettings) { await request<IDBValidKey>("readwrite", SETTINGS, (store) => store.put(value, "application")); },
-  async recovery(path: string, content: string) { localStorage.setItem(`olukotan-recovery:${path}`, JSON.stringify({ content, modifiedAt: Date.now() })); },
-  discardRecovery(path: string) { localStorage.removeItem(`olukotan-recovery:${path}`); },
+  async recovery(path: string, content: string, projectData: ProjectData) {
+    await request<IDBValidKey>("readwrite", SETTINGS, (store) => store.put({ content, projectData, modifiedAt: Date.now() } satisfies Recovery, recoveryKey(path)));
+  },
+  async discardRecovery(path: string) {
+    localStorage.removeItem(recoveryKey(path));
+    await request<undefined>("readwrite", SETTINGS, (store) => store.delete(recoveryKey(path)));
+  },
   async exportProject(path: string) {
     const project = await this.open(path); const blob = new Blob([project.screenplay], { type: "text/plain;charset=utf-8" });
     const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `${projectFolderName(project.manifest.title)}.fountain`; link.click(); URL.revokeObjectURL(link.href);

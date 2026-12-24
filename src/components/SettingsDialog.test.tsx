@@ -49,10 +49,18 @@ describe("Settings → Updates", () => {
     await screen.findByText(/Couldn't reach GitHub/u);
   });
 
-  it("explains that the web and phone version updates on reopen", async () => {
+  it("shows the web and phone copy's own build and says when a newer one is out", async () => {
     platform.version = null;
+    const site = (build: object) => vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => build })));
     open();
     await screen.findByText(/updates by itself/u);
-    expect(screen.queryByRole("button", { name: /Check for updates/u })).toBeNull();
+    screen.getByText(/This copy:/u);
+    site(__OLUKOTAN_BUILD__);
+    fireEvent.click(screen.getByRole("button", { name: /Check for updates/u }));
+    await screen.findByText("You have the latest version.");
+    site({ time: "2099-01-01T00:00:00Z", commit: "newer00" });
+    fireEvent.click(screen.getByRole("button", { name: /Check for updates/u }));
+    await screen.findByText(/A newer version is ready/u);
+    screen.getByRole("button", { name: "Load it now" });
   });
 });

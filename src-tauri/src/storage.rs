@@ -6,6 +6,7 @@ use uuid::Uuid;
 const MANIFEST: &str = "olukotan-project.json";
 const SCREENPLAY: &str = "screenplay.fountain";
 const PROJECT_DATA: &str = "screenplay-data.json";
+const RECOVERY_DATA: &str = "unsaved.data.json";
 
 fn default_project_data() -> serde_json::Value {
     serde_json::json!({
@@ -126,7 +127,11 @@ pub fn open(root: &Path) -> AppResult<ProjectPayload> {
     let recovery_path = root.join("recovery").join("unsaved.fountain");
     let recovery = if recovery_path.is_file() && modified_millis(&recovery_path)? > modified_at {
         let content = fs::read_to_string(&recovery_path)?;
-        if content != screenplay { Some(RecoveryPayload { content, modified_at: modified_millis(&recovery_path)? }) } else { None }
+        // Copies written before December 2026 hold only the script.
+        let data: Option<serde_json::Value> = fs::read_to_string(root.join("recovery").join(RECOVERY_DATA)).ok().and_then(|text| serde_json::from_str(&text).ok());
+        if content != screenplay || data.as_ref().is_some_and(|value| *value != project_data) {
+            Some(RecoveryPayload { content, modified_at: modified_millis(&recovery_path)?, project_data: data })
+        } else { None }
     } else { None };
     let read_only = fs::OpenOptions::new().append(true).open(&script_path).is_err();
     Ok(ProjectPayload { manifest, screenplay, project_path: root.to_string_lossy().to_string(), read_only, modified_at, recovery, project_data })
@@ -140,23 +145,26 @@ pub fn save(root: &Path, content: &str, expected_modified_at: u64, project_data:
     }
     atomic_write(&path, content.as_bytes())?;
     atomic_write(&root.join(PROJECT_DATA), serde_json::to_string_pretty(project_data)?.as_bytes())?;
-    let recovery = root.join("recovery").join("unsaved.fountain");
-    if recovery.exists() { let _ = fs::remove_file(recovery); }
+    let _ = discard_recovery(root);
     let mut manifest: ProjectManifest = serde_json::from_str(&fs::read_to_string(root.join(MANIFEST))?)?;
     manifest.updated_at = Utc::now().to_rfc3339();
     atomic_write(&root.join(MANIFEST), serde_json::to_string_pretty(&manifest)?.as_bytes())?;
     modified_millis(&path)
 }
 
-pub fn write_recovery(root: &Path, content: &str) -> AppResult<()> {
+/// A copy of unsaved work: the script and everything planned around it. The script goes last, because its time is what says how new the copy is.
+pub fn write_recovery(root: &Path, content: &str, project_data: &serde_json::Value) -> AppResult<()> {
     let folder = root.join("recovery");
     fs::create_dir_all(&folder)?;
+    atomic_write(&folder.join(RECOVERY_DATA), serde_json::to_string(project_data)?.as_bytes())?;
     atomic_write(&folder.join("unsaved.fountain"), content.as_bytes())
 }
 
 pub fn discard_recovery(root: &Path) -> AppResult<()> {
-    let path = root.join("recovery").join("unsaved.fountain");
-    if path.exists() { fs::remove_file(path)?; }
+    for name in ["unsaved.fountain", RECOVERY_DATA] {
+        let path = root.join("recovery").join(name);
+        if path.exists() { fs::remove_file(path)?; }
+    }
     Ok(())
 }
 
@@ -178,6 +186,28 @@ mod tests {
     fn detects_synced_locations() {
         assert_eq!(storage_mode(Path::new(r"C:\Users\Writer\Google Drive\Scripts")), "google-drive");
         assert_eq!(storage_mode(Path::new(r"C:\Users\Writer\OneDrive\Scripts")), "onedrive");
+    }
+    #[test]
+    fn recovers_planning_as_well_as_the_script() {
+        let parent = std::env::temp_dir().join(format!("olukotan-recovery-{}", Uuid::new_v4()));
+        fs::create_dir_all(&parent).unwrap();
+        let root = PathBuf::from(create(&parent, "Recovery".into(), "feature-film".into(), "Me".into()).unwrap().project_path);
+        let saved = open(&root).unwrap();
+        assert!(saved.recovery.is_none());
+        let mut data = saved.project_data.clone();
+        data["idea"] = serde_json::json!({ "dump": "A new idea" });
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write_recovery(&root, &saved.screenplay, &data).unwrap(); // only the planning changed
+        assert_eq!(open(&root).unwrap().recovery.unwrap().project_data.unwrap()["idea"]["dump"], "A new idea");
+        save(&root, &saved.screenplay, saved.modified_at, &data).unwrap();
+        assert!(open(&root).unwrap().recovery.is_none());
+        assert!(!root.join("recovery").join(RECOVERY_DATA).exists());
+        // A script-only copy from an older version is still offered.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(root.join("recovery").join("unsaved.fountain"), "older copy").unwrap();
+        let found = open(&root).unwrap().recovery.unwrap();
+        assert_eq!((found.content.as_str(), found.project_data.is_none()), ("older copy", true));
+        fs::remove_dir_all(parent).unwrap();
     }
     #[test]
     fn removes_windows_reserved_characters() { assert_eq!(safe_folder_name("My: Film?"), "My Film"); }

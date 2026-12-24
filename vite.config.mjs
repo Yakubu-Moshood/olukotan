@@ -1,9 +1,14 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+// Which build this is: shown in Settings, and published as version.json so an open copy can tell that a newer one is out.
+const build = { time: new Date().toISOString(), commit: (process.env.GITHUB_SHA ?? "local").slice(0, 7) };
+const versionFile = { name: "olukotan-version", apply: "build", generateBundle() { this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify(build) }); } };
+
 export default defineConfig({
   base: "./",
-  plugins: [react()],
+  plugins: [react(), versionFile],
+  define: { __OLUKOTAN_BUILD__: JSON.stringify(build) },
   clearScreen: false,
   server: {
     port: 1420,
