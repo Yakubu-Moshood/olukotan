@@ -197,7 +197,7 @@ export default function App() {
       // The last screen, or a sync, may take a moment to let go.
       for (let attempt = 0; attempt < 6 && !left && !release; attempt++) { if (attempt) await new Promise((next) => setTimeout(next, 500)); release = await holdProject(openId); }
       if (left) release?.();
-      else if (!release) setProject((now) => now?.manifest.projectId === openId ? { ...now, readOnly: true, readOnlyReason: "This project is open in another tab, or still syncing, so it can't be changed here. Go to Home and open it again to edit." } : now);
+      else if (!release) setProject((now) => now?.manifest.projectId === openId ? { ...now, readOnly: true, readOnlyReason: "This project is open in another tab, or still syncing, so it can't be changed here. Close it there, then open it again from Home." } : now);
     })().catch(() => undefined);
     return () => { left = true; release?.(); };
   }, [openId]);
@@ -264,7 +264,7 @@ export default function App() {
     onJoinSession={async (code) => {
       try { const folder = await pickFolder("Where should the shared script be kept?"); if (!folder) return; await createWith(`Shared script ${code}`, folder, "", migrateProjectData(), code); }
       catch (reason) { window.alert(errorText(reason)); }
-    }} content={content} dirty={dirty} saving={saving} message={message}
+    }} content={content} dirty={dirty && !project.readOnly} saving={saving} message={message}
     onChange={(value) => { contentRef.current = value; setContent(value); markDirty(true); setMessage(""); }} onSave={() => save()}
     onProjectDataChange={(value) => { projectDataRef.current = value; setProject((current) => current ? { ...current, projectData: value } : current); markDirty(true); setMessage(""); }}
     onExported={(entry) => { setProject((current) => current ? { ...current, manifest: { ...current.manifest, exportHistory: [...current.manifest.exportHistory, entry] } } : current); void platform.recordExport(project.projectPath, entry); setMessage(`Exported ${entry.format.toUpperCase()}`); }}
