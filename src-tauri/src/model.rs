@@ -24,7 +24,7 @@ pub struct ProjectManifest {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RecoveryPayload { pub content: String, pub modified_at: u64 }
+pub struct RecoveryPayload { pub content: String, pub modified_at: u64, #[serde(skip_serializing_if = "Option::is_none")] pub project_data: Option<serde_json::Value> }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,8 +59,11 @@ pub struct AppSettings {
     pub default_author: String,
     pub theme: String,
     pub autosave_seconds: u32,
+    /// Everything else the app remembers (automatic backups, toolbar, co-writing, zoom…), kept as given.
+    #[serde(flatten)]
+    pub more: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for AppSettings {
-    fn default() -> Self { Self { default_project_folder: String::new(), default_author: String::new(), theme: "system".into(), autosave_seconds: 5 } }
+    fn default() -> Self { Self { default_project_folder: String::new(), default_author: String::new(), theme: "system".into(), autosave_seconds: 5, more: serde_json::Map::new() } }
 }
