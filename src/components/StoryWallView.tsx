@@ -21,8 +21,8 @@ import { styledChars } from "../lib/pagination";
 import { beatChoices, beatTitle } from "../lib/structure";
 import { RichTextArea } from "./RichTextArea";
 import { EpisodeView } from "./EpisodeView";
-import { RoughCutDialog } from "./RoughCutDialog";
-import { restoreOriginal } from "../lib/rough-cut";
+import { EpisodeAiDialog, RoughCutDialog } from "./RoughCutDialog";
+import { cardFromGap, gapText, isGapNote, restoreOriginal } from "../lib/rough-cut";
 
 type Dialog =
   | { kind: "character"; character?: StoryWallCharacter; reason?: string }
@@ -38,6 +38,7 @@ type Dialog =
   | { kind: "delete-many"; ids: string[] }
   | { kind: "character-story"; characterId: string }
   | { kind: "rough-cut" }
+  | { kind: "episode-ai"; containerId: string }
   | null;
 
 /**
@@ -367,6 +368,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
                   {isEpisode && editable && <>
                     <button role="menuitem" disabled={!column.cards.some((item) => !isNote(item))} onClick={() => { commit(numberScenes(wall, column.id!)); setColumnMenu(null); onNotice(numbered ? `${column.name} renumbered in its current order.` : `${column.name} numbered ${sceneLabel(wall, column.id!, 1)} onwards. Story references are hidden; switch on "Story numbers" to see them.`); }}>{numbered ? "Renumber scenes" : "Number scenes"}<small>{sceneLabel(wall, column.id!, 1)}, {sceneLabel(wall, column.id!, 2).split(" ")[1]} … in this order</small></button>
                     <button role="menuitem" disabled={!numbered} onClick={() => { commit(clearScenes(wall, column.id!)); setColumnMenu(null); }}>Clear scene numbers<small>The story references show again</small></button>
+                    <button role="menuitem" disabled={column.cards.filter((item) => !isNote(item)).length < 2} onClick={() => { setDialog({ kind: "episode-ai", containerId: column.id! }); setColumnMenu(null); }}>Re-assemble this {containerKindName(wall).toLowerCase()} (AI)<small>Better order, contradictions, gaps; you review first</small></button>
                     <button role="menuitem" disabled={!column.cards.length} onClick={() => { const n = column.cards.length; commit(resetContainer(wall, column.id!)); setColumnMenu(null); onNotice(`${column.name} reset: ${n} ${n === 1 ? "card" : "cards"} back in Unassigned. Undo brings them back.`); }}>Send all cards back to Unassigned<small>Empties {column.name} only; Undo brings them back</small></button>
                     <hr/>
                   </>}
@@ -400,7 +402,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
         <div className="sw-footer"><span>{view === "character" ? "Drag cards to set this character's chronology" : "Drag cards to arrange the audience order"}</span><span>· Chronology and presentation order stay independent</span>
           <label>Zoom <input type="range" min={70} max={120} value={zoom} onChange={(event) => setZoom(Number(event.target.value))}/> {zoom}%</label></div>
       </section>
-      {card && isNote(card) && <NoteDetails key={card.id} wall={wall} card={card} editable={editable} onClose={() => setSelected(null)} onCommit={commit} onDelete={() => setDialog({ kind: "delete", card })}/>}
+      {card && isNote(card) && <NoteDetails key={card.id} wall={wall} card={card} editable={editable} onClose={() => setSelected(null)} onCommit={commit} onSelect={setSelected} onDelete={() => setDialog({ kind: "delete", card })}/>}
       {card && !isNote(card) && <CardDetails key={card.id} wall={wall} card={card} structure={structure} rows={rows} editable={editable} onClose={() => setSelected(null)} onCommit={commit} onJump={onJump}
         onCombine={() => setDialog({ kind: "combine", card })} onDelete={() => setDialog({ kind: "delete", card })} onNote={(place) => newNote(place)}/>}
     </div>
@@ -446,6 +448,8 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
       onNotice(`${counts.cards + counts.notes} cards and notes back in Unassigned.${keepCopy ? ` The arrangement as it was is saved as "${name} (before reset…)"; pick it in the arrangement list to go back.` : " Undo brings them back."}`);
     }}/>}
     {dialog?.kind === "compare" && <CompareDialog wall={wall} onClose={() => setDialog(null)}/>}
+    {dialog?.kind === "episode-ai" && <EpisodeAiDialog wall={wall} containerId={dialog.containerId} data={project} aiSettings={aiSettings ?? null} onAiSettings={onAiSettings} onClose={() => setDialog(null)}
+      onApply={(next, notice) => { commit(next); setDialog(null); onNotice(notice); }}/>}
     {dialog?.kind === "rough-cut" && <RoughCutDialog wall={wall} data={project} aiSettings={aiSettings ?? null} onAiSettings={onAiSettings} onClose={() => setDialog(null)}
       onCreate={(next, notice) => { commit(next); setDialog(null); setView("wall"); onNotice(notice); }}/>}
     {dialog?.kind === "character-story" && wall.characters.some((item) => item.id === dialog.characterId) && <CharacterStoryDialog character={wall.characters.find((item) => item.id === dialog.characterId)!}
@@ -540,8 +544,14 @@ function CardDetails({ wall, card, rows, structure, editable, onClose, onCommit,
   </aside>;
 }
 
-function NoteDetails({ wall, card, editable, onClose, onCommit, onDelete }: { wall: StoryWall; card: StoryWallCard; editable: boolean; onClose(): void; onCommit(wall: StoryWall): void; onDelete(): void }) {
+function NoteDetails({ wall, card, editable, onClose, onCommit, onDelete, onSelect }: { wall: StoryWall; card: StoryWallCard; editable: boolean; onClose(): void; onCommit(wall: StoryWall): void; onDelete(): void; onSelect(id: string): void }) {
   const [text, setText] = useState(card.description);
+  // Default to the character whose card comes just before the gap.
+  const [gapOwner, setGapOwner] = useState(() => {
+    const p = placementOf(wall, card.id); const list = p ? cardsIn(wall, p.containerId) : [];
+    const before = list.slice(0, Math.max(0, list.findIndex((item) => item.id === card.id))).reverse().find((item) => !isNote(item) && item.ownerId);
+    return before?.ownerId ?? wall.characters[0]?.id ?? "";
+  });
   useEffect(() => setText(card.description), [card.description]);
   const placement = placementOf(wall, card.id);
   const siblings = placement ? cardsIn(wall, placement.containerId) : [];
@@ -551,6 +561,10 @@ function NoteDetails({ wall, card, editable, onClose, onCommit, onDelete }: { wa
     <div className="sw-detail-head"><div><span className="sw-eyebrow">STICKY NOTE</span><h3>{placement ? `In ${wall.containers.find((item) => item.id === placement.containerId)?.name}` : "Unassigned"}</h3></div><button className="icon-button" aria-label="Close sticky note" onClick={onClose}><X size={17}/></button></div>
     <form className="sw-form" onSubmit={(event) => event.preventDefault()}>
       <label>Note<RichTextArea label="Note" autoFocus={!card.description} rows={7} value={text} disabled={!editable} placeholder="Anything: a reminder, a cliffhanger, a beat, an ad break…" onChange={setText} onBlur={() => { if (text !== card.description) onCommit(updateCard(wall, card.id, { description: text })); }}/></label>
+      {isGapNote(card) && editable && <div className="sw-gap-card"><b>Fill this gap</b><span>{gapText(card)}</span>
+        <div><select aria-label="Card for" value={gapOwner} onChange={(event) => setGapOwner(event.target.value)}>{wall.characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}<option value="">No character</option></select>
+          <button type="button" className="primary" onClick={() => { const made = cardFromGap(wall, card.id, gapOwner); if (made) { onCommit(made.wall); onSelect(made.cardId); } }}>Write this card</button></div>
+        <small>Puts a new scene card here in place of the note, with the gap kept in its notes.</small></div>}
       <div className="sw-colours" role="radiogroup" aria-label="Note colour">{NOTE_COLOURS.map((colour) => <button key={colour} type="button" role="radio" aria-checked={card.colour === colour} aria-label={`Colour ${colour}`} disabled={!editable} style={{ background: colour }} className={card.colour === colour ? "active" : ""} onClick={() => onCommit(updateCard(wall, card.id, { colour }))}/>)}</div>
       <label>{kindName}<select value={placement?.containerId ?? ""} disabled={!editable} onChange={(event) => onCommit(placeCard(wall, card.id, event.target.value || null))}><option value="">Unassigned</option>{containersFor(wall).map((item) => <option key={item.id} value={item.id}>{containerLabel(item)}</option>)}</select></label>
       {placement && editable && <div className="sw-order"><span>Position: {at + 1} of {siblings.length}</span>

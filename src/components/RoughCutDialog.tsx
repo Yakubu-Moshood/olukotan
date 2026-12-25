@@ -3,10 +3,11 @@ import { FileUp, Sparkles, X } from "lucide-react";
 import { askAi, PROVIDER_NAMES, type AiSettings } from "../lib/ai-breakdown";
 import { docxPlainText } from "../lib/docx-import";
 import {
-  createRoughCut, estimateTokens, parseRoughCut, roughCutCards, roughCutRequest, roughCutSystem, SOURCE_LABELS, storyMaterial,
-  type RoughCutOptions, type RoughCutPlan, type RoughCutSource,
+  applyEpisodePass, createRoughCut, episodeRequest, episodeSystem, estimateTokens, isLargeStory, mergeEpisodePasses, parseEpisodePass, parseRoughCut, planRequest, planSystem,
+  roughCutCards, roughCutRequest, roughCutSystem, SOURCE_LABELS, storyMaterial,
+  type EpisodePass, type RoughCutOptions, type RoughCutPlan, type RoughCutSource,
 } from "../lib/rough-cut";
-import { containerKindName, containersFor, isNote } from "../lib/story-wall";
+import { cardsIn, containerKindName, containerLabel, containersFor, isNote } from "../lib/story-wall";
 import type { ProjectData, StoryWall } from "../types";
 import { Field, Modal } from "./dialogs/Modal";
 
@@ -43,7 +44,9 @@ export function RoughCutDialog({ wall, data, aiSettings, onAiSettings, onClose, 
   const cutCount = wall.arrangements.filter((a) => /^Rough cut \d+/u.test(a.name)).length;
   const [name, setName] = useState(`Rough cut ${cutCount + 1} (AI)`);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
   const [plan, setPlan] = useState<RoughCutPlan | null>(null);
   const [pickShared, setPickShared] = useState<Set<number>>(new Set());
   const [pickFixes, setPickFixes] = useState<Set<number>>(new Set());
@@ -55,7 +58,10 @@ export function RoughCutDialog({ wall, data, aiSettings, onAiSettings, onClose, 
   const material = useMemo(() => storyMaterial(data ?? {}, sources, chosenNames), [data, sources, chosenNames.join("|")]);
   const request = useMemo(() => roughCutRequest(wall, options, material), [wall, material, episodes, chosen.join("|"), document, flashbacks, useTarget, target]);
   const cards = roughCutCards(wall, chosen);
-  const tokens = estimateTokens(roughCutSystem(options) + request) + 3000;
+  const large = useMemo(() => isLargeStory(wall, options, material), [request]);
+  const tokens = large
+    ? estimateTokens(planSystem(options) + planRequest(wall, options, material)) + estimateTokens(roughCutRequest(wall, { ...options, document: undefined }, "")) + episodes * (2500 + estimateTokens(material.slice(0, 6000)))
+    : estimateTokens(roughCutSystem(options) + request) + 3000;
   const kindName = containerKindName(wall);
 
   const attach = async (picked?: File) => {
@@ -74,16 +80,36 @@ export function RoughCutDialog({ wall, data, aiSettings, onAiSettings, onClose, 
 
   const assemble = async () => {
     if (!aiSettings) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setWarning("");
     try {
-      const reply = await askAi(aiSettings, request, fetch, { system: roughCutSystem(options), maxTokens: 8000 });
-      const result = parseRoughCut(reply, wall, options);
+      let result: RoughCutPlan;
+      if (!large) {
+        setProgress("Reading your story…");
+        result = parseRoughCut(await askAi(aiSettings, request, fetch, { system: roughCutSystem(options), maxTokens: 8000 }), wall, options);
+      } else {
+        // Large story: plan the season from short card lines, then refine each episode with its cards in full.
+        setProgress("Planning the season…");
+        const season = parseRoughCut(await askAi(aiSettings, planRequest(wall, options, material), fetch, { system: planSystem(options), maxTokens: 8000 }), wall, options);
+        const passes: (EpisodePass | null)[] = [];
+        let failed = 0;
+        for (let i = 0; i < season.episodes.length; i++) {
+          const episode = season.episodes[i];
+          if (episode.cards.length < 2) { passes.push(null); continue; }
+          setProgress(`${kindName} ${i + 1} of ${season.episodes.length}…`);
+          try {
+            const context = { number: i + 1, total: season.episodes.length, title: episode.title, summary: episode.summary, previous: season.episodes[i - 1]?.summary, next: season.episodes[i + 1]?.summary };
+            passes.push(parseEpisodePass(await askAi(aiSettings, episodeRequest(wall, episode.cards, context, material), fetch, { system: episodeSystem(flashbacks), maxTokens: 6000 }), wall, episode.cards, flashbacks));
+          } catch { passes.push(null); failed++; }
+        }
+        result = mergeEpisodePasses(season, passes);
+        if (failed) setWarning(`${failed} ${failed === 1 ? kindName.toLowerCase() + " couldn't" : kindName.toLowerCase() + "s couldn't"} be checked in detail, so ${failed === 1 ? "it keeps" : "they keep"} the season plan's order with no contradiction or gap check. You can re-assemble ${failed === 1 ? "it" : "them"} later from the ${kindName.toLowerCase()}'s ⋯ menu.`);
+      }
       if (!result.episodes.some((e) => e.cards.length)) throw new Error("The AI didn't place any cards. Try again, or check the characters you chose have cards.");
       setPlan(result);
       setPickShared(new Set(result.shared.map((_, i) => i)));
       setPickFixes(new Set());
       setPickGaps(new Set(result.gaps.map((_, i) => i)));
-    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } finally { setBusy(false); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } finally { setBusy(false); setProgress(""); }
   };
 
   const card = (id: string) => wall.cards.find((c) => c.id === id);
@@ -101,6 +127,7 @@ export function RoughCutDialog({ wall, data, aiSettings, onAiSettings, onClose, 
     return <Modal title="Your rough cut" eyebrow="Story Wall · Assemble rough cut" onClose={onClose} width={860} className="rough-cut"
       footer={<><button className="secondary" onClick={() => setPlan(null)}>Back</button><span className="rc-spacer"/><button className="secondary" onClick={onClose}>Cancel</button>
         <button className="primary" onClick={create}>Create rough cut</button></>}>
+      {warning && <p className="rc-error" role="status">{warning}</p>}
       <p className="rc-lead">Nothing has changed yet. Untick anything you don't want, then <b>Create rough cut</b>: it becomes a new arrangement, <b>{name}</b>, with its own {kindName.toLowerCase()}s. Main stays as it is.</p>
       <section className="rc-section">
         <h3>{kindName}s</h3>
@@ -141,7 +168,7 @@ export function RoughCutDialog({ wall, data, aiSettings, onAiSettings, onClose, 
   const provider = PROVIDER_NAMES[aiSettings?.provider ?? "anthropic"];
   return <Modal title="Assemble rough cut" eyebrow="Story Wall · AI" onClose={busy ? () => undefined : onClose} width={640} className="rough-cut"
     footer={<><button className="secondary" disabled={busy} onClick={onClose}>Cancel</button>
-      {aiSettings ? <button className="primary" disabled={busy || !cards.length || episodes < 1} onClick={() => void assemble()}><Sparkles size={15}/> {busy ? "Reading your story…" : "Assemble rough cut"}</button>
+      {aiSettings ? <button className="primary" disabled={busy || !cards.length || episodes < 1} onClick={() => void assemble()}><Sparkles size={15}/> {busy ? progress || "Reading your story…" : "Assemble rough cut"}</button>
         : <button className="primary" onClick={onAiSettings}>Set up AI…</button>}</>}>
     <p className="rc-lead">The AI reads your character breakdowns, finds shared events, flags contradictions and gaps, and lays the cards out into {kindName.toLowerCase()}s as a first draft, like a rough cut in editing. You review everything before anything changes. It doesn't write scenes.</p>
     <div className="rc-grid">
@@ -167,7 +194,84 @@ export function RoughCutDialog({ wall, data, aiSettings, onAiSettings, onClose, 
       <input ref={file} type="file" hidden accept=".docx,.pdf,.txt,.md,.markdown,text/plain,text/markdown,application/pdf" onChange={(event) => void attach(event.target.files?.[0])}/>
     </div>
     <Field label="Name of the new arrangement"><input value={name} onChange={(event) => setName(event.target.value)}/></Field>
+    {large && <p className="rc-size rc-large"><b>Big story ({cards.length} cards):</b> done in steps so nothing is rushed. First the season plan, then each {kindName.toLowerCase()} in detail ({episodes + 1} requests). Contradictions are checked within each {kindName.toLowerCase()}.</p>}
     <p className="rc-size">Sends {cards.length} cards{material ? `, your ${sources.map((s) => SOURCE_LABELS[s]).join(", ")}` : ""}{document ? ` and ${document.name}` : ""} to {aiSettings ? provider : "your AI provider"}: about {tokens.toLocaleString()} tokens. Your key stays on this device.</p>
+    {error && <p className="rc-error" role="alert">{error}</p>}
+  </Modal>;
+}
+
+/**
+ * Re-assemble one episode (AI): the episode's own cards in a better order, with contradictions, gaps and a fresh title
+ * checked. Only this episode changes, and only after the writer applies it; one Undo takes it back.
+ */
+export function EpisodeAiDialog({ wall, containerId, data, aiSettings, onAiSettings, onClose, onApply }: {
+  wall: StoryWall; containerId: string; data?: Partial<ProjectData>; aiSettings: AiSettings | null; onAiSettings?(): void; onClose(): void;
+  onApply(next: StoryWall, notice: string): void;
+}) {
+  const list = containersFor(wall);
+  const index = list.findIndex((c) => c.id === containerId);
+  const container = list[index];
+  const scenes = cardsIn(wall, containerId).filter((c) => !isNote(c));
+  const [flashbacks, setFlashbacks] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [pass, setPass] = useState<EpisodePass | null>(null);
+  const [fixes, setFixes] = useState<Set<number>>(new Set());
+  const [gaps, setGaps] = useState<Set<number>>(new Set());
+  const [retitle, setRetitle] = useState(true);
+  const sources = SOURCES.filter((s) => hasMaterial(data, s));
+  const material = useMemo(() => storyMaterial(data ?? {}, sources, wall.characters.map((c) => c.name)), [data]);
+  const kindName = containerKindName(wall);
+  const context = { number: index + 1, total: list.length, title: container?.title, summary: container?.summary, previous: list[index - 1]?.summary, next: list[index + 1]?.summary };
+  const request = episodeRequest(wall, scenes.map((c) => c.id), context, material);
+  const tokens = estimateTokens(episodeSystem(flashbacks) + request) + 2500;
+  const refOf = (id: string) => wall.cards.find((c) => c.id === id)?.ref ?? "?";
+  const oldGaps = cardsIn(wall, containerId).filter((c) => isNote(c) && /^\s*GAP:/iu.test(c.description)).length;
+  if (!container) return null;
+  const toggle = (set: Set<number>, i: number, update: (next: Set<number>) => void) => { const next = new Set(set); if (next.has(i)) next.delete(i); else next.add(i); update(next); };
+
+  const run = async () => {
+    if (!aiSettings) return;
+    setBusy(true); setError("");
+    try {
+      const result = parseEpisodePass(await askAi(aiSettings, request, fetch, { system: episodeSystem(flashbacks), maxTokens: 6000 }), wall, scenes.map((c) => c.id), flashbacks);
+      setPass(result); setFixes(new Set()); setGaps(new Set(result.gaps.map((_, i) => i))); setRetitle(Boolean(result.title));
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } finally { setBusy(false); }
+  };
+
+  if (pass) {
+    const changed = pass.cards.some((id, i) => id !== scenes[i]?.id);
+    return <Modal title={`Re-assembled: ${containerLabel(container)}`} eyebrow="Story Wall · AI" onClose={onClose} width={720} className="rough-cut"
+      footer={<><button className="secondary" onClick={() => setPass(null)}>Back</button><span className="rc-spacer"/><button className="secondary" onClick={onClose}>Cancel</button>
+        <button className="primary" onClick={() => onApply(applyEpisodePass(wall, containerId, pass, { fixes, gaps, retitle }), `${container.name} re-assembled. Only this ${kindName.toLowerCase()} changed; Undo takes it back.`)}>Apply to {container.name}</button></>}>
+      <p className="rc-lead">Nothing has changed yet. Only {container.name} changes when you apply; sticky notes keep their place{oldGaps ? `, and its ${oldGaps} old GAP ${oldGaps === 1 ? "note is" : "notes are"} replaced by the ones ticked below` : ""}.</p>
+      <section className="rc-section"><h3>New order {!changed && <span className="rc-muted">same as now</span>}</h3>
+        <div className="rc-order"><div><span className="rc-muted">Now</span><div className="rc-refs">{scenes.map((c) => <span key={c.id} className="rc-ref">{c.ref}</span>)}</div></div>
+          <div><span className="rc-muted">Suggested</span><div className="rc-refs">{pass.cards.map((id) => <span key={id} className="rc-ref">{refOf(id)}</span>)}</div></div></div>
+        {pass.reordered > 0 && <p className="rc-muted">{pass.reordered} {pass.reordered === 1 ? "card was" : "cards were"} put back into the character's story order (flashbacks are off).</p>}
+      </section>
+      {(pass.title || pass.summary) && <section className="rc-section"><label className="rc-item"><input type="checkbox" checked={retitle} onChange={() => setRetitle(!retitle)}/>
+        <span>Use the new title and summary: <b>{pass.title}</b>{pass.summary ? ` — ${pass.summary}` : ""}{container.title ? <span className="rc-muted"> (now: {container.title})</span> : null}</span></label></section>}
+      {pass.contradictions.length > 0 && <section className="rc-section"><h3>Contradictions <span className="rc-muted">a fix changes that card everywhere; its original text is kept on the card</span></h3>
+        {pass.contradictions.map((item, i) => <div key={i} className="rc-item rc-contradiction">
+          <div><b>{item.cards.map(refOf).join(", ")}</b> — {item.problem}</div>
+          {item.fix ? <><div className="rc-fix"><span className="rc-muted">Suggested fix to {refOf(item.fix.card)}:</span><p>{item.fix.text}</p></div>
+            <button className={fixes.has(i) ? "primary" : "secondary"} aria-pressed={fixes.has(i)} onClick={() => toggle(fixes, i, setFixes)}>{fixes.has(i) ? "✓ Fix will be applied" : "Apply this fix"}</button></>
+            : <p className="rc-muted">No fix suggested: worth a look yourself.</p>}
+        </div>)}</section>}
+      {pass.gaps.length > 0 && <section className="rc-section"><h3>Gaps <span className="rc-muted">added as GAP sticky notes</span></h3>
+        {pass.gaps.map((gap, i) => <label key={i} className="rc-item"><input type="checkbox" checked={gaps.has(i)} onChange={() => toggle(gaps, i, setGaps)}/>
+          <span><b>{gap.after ? `After ${refOf(gap.after)}` : "At the start"}</b> — {gap.note}</span></label>)}</section>}
+    </Modal>;
+  }
+
+  return <Modal title={`Re-assemble ${containerLabel(container)}`} eyebrow="Story Wall · AI" onClose={busy ? () => undefined : onClose} width={560} className="rough-cut"
+    footer={<><button className="secondary" disabled={busy} onClick={onClose}>Cancel</button>
+      {aiSettings ? <button className="primary" disabled={busy || scenes.length < 2} onClick={() => void run()}><Sparkles size={15}/> {busy ? "Reading the episode…" : `Re-assemble ${container.name}`}</button>
+        : <button className="primary" onClick={onAiSettings}>Set up AI…</button>}</>}>
+    <p className="rc-lead">The AI reworks just this {kindName.toLowerCase()}: a better order for its {scenes.length} cards, contradictions, gaps, and a fresh title. The rest of the wall stays as it is, and you review before anything changes.</p>
+    <div className="rc-flash"><label className="sw-switch"><input type="checkbox" role="switch" checked={flashbacks} onChange={() => setFlashbacks(!flashbacks)}/><span aria-hidden="true"/>Allow flashbacks</label><small className="rc-muted">Off: every character's cards stay in their story order.</small></div>
+    <p className="rc-size">Sends this {kindName.toLowerCase()}'s {scenes.length} cards{sources.length ? `, your ${sources.map((s) => SOURCE_LABELS[s]).join(", ")}` : ""} and the neighbouring {kindName.toLowerCase()}s' summaries to {aiSettings ? PROVIDER_NAMES[aiSettings.provider ?? "anthropic"] : "your AI provider"}: about {tokens.toLocaleString()} tokens. Your key stays on this device.</p>
     {error && <p className="rc-error" role="alert">{error}</p>}
   </Modal>;
 }
