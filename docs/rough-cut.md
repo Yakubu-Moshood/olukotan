@@ -18,6 +18,13 @@ Once each character's story is broken down into cards, **Assemble rough cut** on
 
 It never writes scenes.
 
+## Big stories
+When there are more than 120 cards (or the request would be very large), the rough cut is done in steps so nothing is rushed or dropped:
+1. The **season plan**, made from short card lines, decides which events go in which episode and finds shared events.
+2. **Each episode** is then read in full: the best order, contradictions, gaps, and its title and summary.
+
+The setup screen says when this will happen and how many requests it takes. If one episode can't be checked, it keeps the season plan's order and you're told. Contradictions are checked within each episode.
+
 ## Review, then Create
 Nothing changes until you press **Create rough cut**:
 - Shared events (ticked) become one new shared card in the rough cut. Both original cards are kept, unchanged.
@@ -26,3 +33,15 @@ Nothing changes until you press **Create rough cut**:
 - Cards the AI left out stay in Unassigned.
 
 The rough cut is a new arrangement, e.g. "Rough cut 1 (AI)", with its own episodes. **Main is never touched.** Switch between them from the arrangement list, compare them with **Compare**, or press Undo once to take the rough cut away.
+
+## Re-assemble one episode
+In any episode's ⋯ menu, **Re-assemble this episode (AI)** reworks just that episode:
+- a better order for its cards;
+- contradictions, with a fix only if you tap it;
+- gaps;
+- a fresh title and summary, which you can choose not to use.
+
+The review screen shows the current and suggested order side by side, and nothing changes until you press **Apply**. Sticky notes keep their place, and the episode's old GAP notes are replaced by the new ones you tick. Only that episode changes, and one Undo takes it back.
+
+## Fill a gap
+Click a **GAP** note. Its details panel has **Fill this gap**: choose the character (it starts with the one whose card comes just before the gap) and press **Write this card**. A new scene card takes the note's place, with the gap kept in the card's notes, ready for you to write.
