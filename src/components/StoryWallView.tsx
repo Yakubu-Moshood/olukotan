@@ -12,7 +12,7 @@ import { linkCardsToCharacter, unlinkedCardsFor,
   addNewCard,
   deleteCards, placeCards,
 } from "../lib/story-wall";
-import type { StoryStructure, ProfolioCharacter, Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
+import type { ProjectData, StoryStructure, ProfolioCharacter, Beat, StoryCardStatus, StoryWall, StoryWallCard, StoryWallCharacter } from "../types";
 import { Field, Modal } from "./dialogs/Modal";
 import { docxPlainText } from "../lib/docx-import";
 import { addStoryPieces, piecesByParagraph, piecesWithAi, type StoryPiece } from "../lib/character-story";
@@ -21,6 +21,8 @@ import { styledChars } from "../lib/pagination";
 import { beatChoices, beatTitle } from "../lib/structure";
 import { RichTextArea } from "./RichTextArea";
 import { EpisodeView } from "./EpisodeView";
+import { RoughCutDialog } from "./RoughCutDialog";
+import { restoreOriginal } from "../lib/rough-cut";
 
 type Dialog =
   | { kind: "character"; character?: StoryWallCharacter; reason?: string }
@@ -35,6 +37,7 @@ type Dialog =
   | { kind: "reset-all" }
   | { kind: "delete-many"; ids: string[] }
   | { kind: "character-story"; characterId: string }
+  | { kind: "rough-cut" }
   | null;
 
 /**
@@ -44,7 +47,9 @@ type Dialog =
 /** The single column of a character's whole story (One list layout). */
 const ONE_LIST = "__one-list__";
 
-export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings, onAiSettings, title, onChange, onJump, onNotice, onSaveText, readOnly, profolioCast, structure }: {
+export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings, onAiSettings, title, onChange, onJump, onNotice, onSaveText, readOnly, profolioCast, structure, project }: {
+  /** The writer's other stages (Story Idea, Structure, World, Profolio), offered as material for Assemble rough cut. */
+  project?: Partial<ProjectData>;
   /** The Structure stage, for the optional story beat tag on cards. */
   structure?: StoryStructure;
   /** Characters built in Profolio (Character Bible); offered when adding a character to the wall. Only their names, roles and colours are used. */
@@ -270,7 +275,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
       <h4>{item.shortTitle || "Untitled scene"}</h4>
       {item.heading && item.heading !== item.shortTitle && <p className="sw-heading">{item.heading}</p>}
       <p className="sw-desc">{item.description ? <FormattedText text={item.description}/> : "No description yet."}</p>
-      <div className="sw-meta">{columnId === ONE_LIST && item.movement ? <span className="sw-pill sw-movement-pill" title="Movement">{item.movement}</span> : null}{people.map((person) => <span key={person.id} className="sw-pill"><i style={{ background: person.color }}/>{person.name}</span>)}{item.sharedFrom?.length ? <span className="sw-pill">Shared scene</span> : null}{showBeats && item.beatId && beatTitle(structure, item.beatId) ? <span className="sw-pill sw-beat-pill" title="Story beat (Structure)">◆ {beatTitle(structure, item.beatId)}</span> : null}{item.source?.mode === "B" ? <span className="sw-pill" title={`Imported from ${item.source.filename}`}>Imported</span> : null}{item.source?.sceneId ? <span className="sw-pill">In script</span> : null}</div>
+      <div className="sw-meta">{columnId === ONE_LIST && item.movement ? <span className="sw-pill sw-movement-pill" title="Movement">{item.movement}</span> : null}{people.map((person) => <span key={person.id} className="sw-pill"><i style={{ background: person.color }}/>{person.name}</span>)}{item.sharedFrom?.length ? <span className="sw-pill">Shared scene</span> : null}{item.aiEdit ? <span className="sw-pill sw-ai-pill" title={`AI fix applied: ${item.aiEdit.reason}`}>AI-edited</span> : null}{showBeats && item.beatId && beatTitle(structure, item.beatId) ? <span className="sw-pill sw-beat-pill" title="Story beat (Structure)">◆ {beatTitle(structure, item.beatId)}</span> : null}{item.source?.mode === "B" ? <span className="sw-pill" title={`Imported from ${item.source.filename}`}>Imported</span> : null}{item.source?.sceneId ? <span className="sw-pill">In script</span> : null}</div>
     </article>;
   };
 
@@ -335,6 +340,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
             {editable && <>
               <button className="sw-mini" title="Copy this arrangement to try a different order" onClick={() => setDialog({ kind: "arrangement", mode: "duplicate", name: `${arrangement.name} (alternative)` })}><Copy size={13}/> Duplicate</button>
               <button className="sw-mini" onClick={() => setDialog({ kind: "arrangement", mode: "new", name: `Arrangement ${wall.arrangements.length + 1}` })}>New</button>
+              <button className="sw-mini sw-rough-cut" title="AI lays your character stories out into episodes as a first draft, in a new arrangement" disabled={!wall.cards.some((item) => !isNote(item) && item.ownerId)} onClick={() => setDialog({ kind: "rough-cut" })}><Sparkles size={13}/> Assemble rough cut</button>
               <button className="sw-mini" onClick={() => setDialog({ kind: "arrangement", mode: "rename", name: arrangement.name })}>Rename</button>
               <button className="sw-mini" disabled={wall.arrangements.length < 2} title={wall.arrangements.length < 2 ? "The only arrangement can't be deleted" : "Delete this arrangement (cards are kept)"} onClick={() => commit(deleteArrangement(wall, arrangement.id))}>Delete</button>
             </>}
@@ -348,7 +354,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
         <div className="sw-board" ref={board} onDragOver={(event) => { if (dragging) autoScroll(event); }} role="list" aria-label={view === "character" ? "Character chronology" : "Story wall"} style={{ ["--zoom" as string]: zoom / 100 }}>
           {columns.map((column) => { const sizeKey = `${view}:${column.id ?? "unassigned"}`; const size = sizes[sizeKey] ?? "full"; const isEpisode = view === "wall" && Boolean(column.id); const numbered = isEpisode && hasScenes(wall, column.id!); return <section key={column.id ?? "unassigned"} className={`sw-column size-${size} ${column.kind === "unassigned" || column.kind === "one-list" ? "unassigned" : ""} ${over === `z:${column.id}` ? "drop-into" : ""}`}
             aria-label={column.name} onDragOver={allow(`z:${column.id}`)} onDrop={(event) => drop(event, column.id, null)}>
-            <div className="sw-column-head"><h4>{column.name}</h4><span>{column.cards.length}</span>
+            <div className="sw-column-head">{(() => { const c = view === "wall" && column.id ? wall.containers.find((item) => item.id === column.id) : undefined; return <h4 title={c?.summary ?? (c?.title ? containerLabel(c) : undefined)}>{c?.title ? <>{c.name}<small className="sw-col-title">{c.title}</small></> : column.name}</h4>; })()}<span>{column.cards.length}</span>
               {view === "wall" && column.id && editable && <span className="sw-column-tools">
                 <button className="sw-mini" aria-label={`Rename ${column.name}`} onClick={() => { const item = wall.containers.find((c) => c.id === column.id); setDialog({ kind: "container", id: column.id!, name: item?.name ?? column.name, title: item?.title ?? "" }); }}>Rename</button>
                 <button className="icon-button" aria-label={`Remove ${column.name}`} title="Remove (its cards go back to Unassigned)" onClick={() => commit(removeContainer(wall, column.id!))}><X size={13}/></button>
@@ -440,6 +446,8 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
       onNotice(`${counts.cards + counts.notes} cards and notes back in Unassigned.${keepCopy ? ` The arrangement as it was is saved as "${name} (before reset…)"; pick it in the arrangement list to go back.` : " Undo brings them back."}`);
     }}/>}
     {dialog?.kind === "compare" && <CompareDialog wall={wall} onClose={() => setDialog(null)}/>}
+    {dialog?.kind === "rough-cut" && <RoughCutDialog wall={wall} data={project} aiSettings={aiSettings ?? null} onAiSettings={onAiSettings} onClose={() => setDialog(null)}
+      onCreate={(next, notice) => { commit(next); setDialog(null); setView("wall"); onNotice(notice); }}/>}
     {dialog?.kind === "character-story" && wall.characters.some((item) => item.id === dialog.characterId) && <CharacterStoryDialog character={wall.characters.find((item) => item.id === dialog.characterId)!}
       aiSettings={aiSettings ?? null} onAiSettings={onAiSettings} onClose={() => setDialog(null)}
       onAdd={(pieces, as, source) => {
@@ -497,6 +505,7 @@ function CardDetails({ wall, card, rows, structure, editable, onClose, onCommit,
       <label>Reference<input value={card.ref} readOnly/></label>
       <label>Title<input value={draft.shortTitle} disabled={!editable} onChange={(event) => setDraft({ ...draft, shortTitle: event.target.value })} onBlur={() => commitText("shortTitle")}/></label>
       <label>Full description<RichTextArea label="Full description" rows={6} value={draft.description} disabled={!editable} onChange={(description) => setDraft({ ...draft, description })} onBlur={() => commitText("description")}/><small className="sw-format-hint">Select words, then Ctrl+B bold · Ctrl+I italic · Ctrl+U underline, or the toolbar.</small></label>
+      {card.aiEdit && <div className="sw-ai-edit"><b>AI-edited.</b> {card.aiEdit.reason}{editable && <button type="button" className="sw-mini" onClick={() => onCommit(restoreOriginal(wall, card.id))}>Restore original</button>}</div>}
       <div className="sw-two">
         <label>Character<select value={card.ownerId} disabled={!editable} onChange={(event) => onCommit(updateCard(wall, card.id, { ownerId: event.target.value }))}><option value="">No character</option>{wall.characters.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>Movement<select value={card.movement} disabled={!editable} onChange={(event) => onCommit(updateCard(wall, card.id, { movement: event.target.value }))}>{[...new Set([card.movement, ...(owner?.movements ?? [])])].map((item) => <option key={item}>{item}</option>)}</select></label>

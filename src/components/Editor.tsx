@@ -1127,7 +1127,7 @@ export function Editor(props: EditorProps) {
       </div>)}
     </div>
   </div>;
-  const storyWall = <StoryWallView structure={projectData.structure} profolioCast={projectData.profolio?.characters} wall={projectData.storyWall} rows={sceneRows} sceneText={firstActionOf} beats={projectData.beats} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} title={project.manifest.title} readOnly={project.readOnly}
+  const storyWall = <StoryWallView project={projectData} structure={projectData.structure} profolioCast={projectData.profolio?.characters} wall={projectData.storyWall} rows={sceneRows} sceneText={firstActionOf} beats={projectData.beats} aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} title={project.manifest.title} readOnly={project.readOnly}
     onChange={(storyWall) => commitData({ ...projectData, storyWall }, false)} onJump={(index) => focusElement(index)} onNotice={(text) => setNotice(text, 4000)} onSaveText={saveStoryWallText}/>;
   const secondPane = splitPane === "cards" ? <IndexCards rows={sceneRows} onJump={jumpToScene} onMove={reorderScene} onUpdate={updateScene}/> : storyWall;
   const showChrome = !focusMode;

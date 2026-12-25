@@ -235,6 +235,8 @@ export interface StoryWallContainer {
   id: string; name: string; kind: "episode" | "act" | "sequence";
   /** Optional working title ("The Debt"), shown beside the name. */
   title?: string;
+  /** Optional one-line summary (e.g. from an AI rough cut). */
+  summary?: string;
   /**
    * The arrangement this episode belongs to. Episodes without it are shared (the original wall, as before). An arrangement
    * with episodes of its own (e.g. an AI rough cut) shows only those; the others show the shared ones.
@@ -265,6 +267,8 @@ export interface StoryWallCard {
   sharedFrom?: string[];
   /** Optional: the Structure story beat this card serves. Set only by the writer. */
   beatId?: string;
+  /** Set when the writer applied an AI fix to this card's text: the text before, and why. "Restore original" puts it back. */
+  aiEdit?: { original: string; reason: string };
 }
 /** Placements in presentation order. A card with no placement is unassigned. */
 /**

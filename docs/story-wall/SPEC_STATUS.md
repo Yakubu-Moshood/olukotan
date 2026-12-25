@@ -58,6 +58,11 @@ the screen is `src/components/StoryWallView.tsx`. The original standalone protot
   arrangement with episodes of its own (e.g. a rough cut with a different episode count) shows only those; every other
   arrangement shows the shared episodes, exactly as before. Duplicating such an arrangement copies its episodes;
   deleting it removes them. Shared episodes are never touched. Scene numbers count within each set (EP-01 again).
+- **Assemble rough cut (AI):** arrangement bar → setup (episode count, optional scenes-per-episode target, flashbacks
+  on/off, characters, material from Story Idea / Structure / World / Profolio, optional story document, request size) →
+  one AI read (shared events, contradictions with a suggested fix, gaps, N episodes with titles and summaries) → review
+  (tick/untick; "Apply this fix" only when tapped) → a new arrangement with its own episodes. Main untouched; one Undo.
+  See `docs/rough-cut.md`.
 - The Project wall / Character story switch slides; with no characters yet, Character story asks for one.
 - Search, movement/status filters, Unassigned-only, zoom, print cards, warm wall look on device fonts (works
   offline in the desktop app), keyboard/phone placement via the card's Episode list and Move earlier/later.
