@@ -187,10 +187,10 @@ export const containerLabel = (container: StoryWallContainer) => container.title
  * A new arrangement with episodes of its own (for an AI rough cut, or trying a different episode count), made active.
  * The shared episodes and every other arrangement are untouched.
  */
-export function addArrangementWithEpisodes(wall: StoryWall, name: string, episodes: { name: string; title?: string }[]): { wall: StoryWall; arrangementId: string; containerIds: string[] } {
+export function addArrangementWithEpisodes(wall: StoryWall, name: string, episodes: { name: string; title?: string; summary?: string }[]): { wall: StoryWall; arrangementId: string; containerIds: string[] } {
   const arrangementId = storyId("arr");
   const kind = containerKind(wall.format);
-  const containers = episodes.map((episode) => ({ id: storyId("ctr"), name: episode.name.trim(), kind, arrangementId, ...(episode.title?.trim() ? { title: episode.title.trim() } : {}) }));
+  const containers = episodes.map((episode) => ({ id: storyId("ctr"), name: episode.name.trim(), kind, arrangementId, ...(episode.title?.trim() ? { title: episode.title.trim() } : {}), ...(episode.summary?.trim() ? { summary: episode.summary.trim() } : {}) }));
   return {
     wall: { ...wall, containers: [...wall.containers, ...containers], arrangements: [...wall.arrangements, { id: arrangementId, name: name.trim() || "New arrangement", placements: [] }], activeArrangementId: arrangementId },
     arrangementId, containerIds: containers.map((item) => item.id),
