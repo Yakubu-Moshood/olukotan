@@ -3,17 +3,36 @@ import { plainText } from "./story-idea";
 import { addArrangementWithEpisodes, addCard, addNote, cardsIn, isNote, NOTE_COLOURS, placeCard, updateCard } from "./story-wall";
 
 /**
- * Assemble rough cut: the AI reads the character breakdowns (and the writer's own story material), finds shared events,
- * flags contradictions with a suggested fix, marks gaps, and lays the cards out into N episodes as a first draft. Nothing
- * changes until the writer creates it, and then only as a new arrangement with its own episodes: Main is never touched.
- * The AI never writes scenes; card text changes only for a fix the writer taps, and the original is kept on the card.
+ * Assemble rough cut, story first. The writer's story document leads; the cards follow it.
+ *  1. Season outline: the AI reads the whole story document and plans the episodes to a proper episode structure
+ *     (cold open, act turns, midpoint, climax, cliffhanger). The writer reads and edits it before any card moves.
+ *  2. Sorting: one character at a time, every card is placed in the episode it belongs to, or left out of this cut.
+ *  3. Building: one episode at a time, its cards become scenes in beat order. Cards telling the same moment are merged
+ *     into one scene; a beat no card covers becomes a GAP note where the beat falls.
+ * Nothing changes until the writer creates it, and then only as a new arrangement with its own episodes: Main is never
+ * touched. The AI never writes scenes; card text changes only for a fix the writer taps, and the original is kept.
  */
 
 export type RoughCutSource = "idea" | "structure" | "world" | "profolio";
 export const SOURCE_LABELS: Record<RoughCutSource, string> = { idea: "Story Idea", structure: "Structure", world: "World", profolio: "Profolio (Character Bible)" };
 
+export type Runtime = 30 | 60;
+/** How a half-hour and an hour episode are built, beat by beat. */
+export const BEATS: Record<Runtime, string[]> = {
+  30: ["Cold open", "Act 1", "Act 1 turn", "Act 2", "Midpoint", "Act 3", "Climax", "Cliffhanger"],
+  60: ["Teaser", "Act 1", "Act 1 out", "Act 2", "Act 2 out", "Act 3", "Midpoint", "Act 4", "Climax", "Cliffhanger"],
+};
+/** Scenes that fit an episode: about a page a minute, a page or so a scene. */
+export const SCENE_RANGE: Record<Runtime, [number, number]> = { 30: [18, 25], 60: [35, 50] };
+const STRUCTURE: Record<Runtime, string> = {
+  30: "A 30-minute episode is about 25-30 script pages and 18-25 scenes: a COLD OPEN that hooks in 1-3 pages; ACT 1 sets the episode's problem and ends on the ACT 1 TURN (about a third in) that spins the story in a new direction; ACT 2 rises to the MIDPOINT, a reversal or revelation; ACT 3 drives to the CLIMAX at about 75-85% of the episode, where the episode's main conflict peaks; the last scene is the CLIFFHANGER, a new question or danger that makes the next episode unmissable.",
+  60: "A 60-minute episode is about 50-60 script pages and 35-50 scenes: a TEASER that hooks; ACT 1 sets the problem and ends on the ACT 1 OUT; ACT 2 complicates it to the ACT 2 OUT; ACT 3 brings the MIDPOINT reversal or revelation; ACT 4 drives to the CLIMAX at about 75-85% of the episode; the last scene is the CLIFFHANGER that hooks the next episode.",
+};
+export const runtimeOf = (target?: string): Runtime => /\b(6\d|5\d|4[5-9])\b|hour|1\s*h/iu.test(target ?? "") ? 60 : 30;
+
 export interface RoughCutOptions {
   episodes: number;
+  runtime: Runtime;
   /** Target scenes per episode, or null when switched off. */
   scenesPerEpisode: number | null;
   allowFlashbacks: boolean;
@@ -22,16 +41,22 @@ export interface RoughCutOptions {
   document?: { name: string; text: string };
 }
 
-export interface RoughCutShared { cards: string[]; why: string }
+export interface OutlineBeat { beat: string; text: string }
+export interface OutlineEpisode { title: string; summary: string; beats: OutlineBeat[] }
+export interface SeasonOutline { episodes: OutlineEpisode[] }
 export interface RoughCutContradiction { cards: string[]; problem: string; fix?: { card: string; text: string } }
-export interface RoughCutGap { episode: number; after: string | null; note: string }
-export interface RoughCutEpisode { title: string; summary: string; cards: string[] }
+export interface RoughCutScene { beat: string; cards: string[]; why: string }
+export interface EpisodeBuild {
+  title: string; summary: string; scenes: RoughCutScene[]; gaps: { beat: string; note: string }[];
+  unused: string[]; contradictions: RoughCutContradiction[]; outOfOrder: number;
+}
 export interface RoughCutPlan {
-  shared: RoughCutShared[]; contradictions: RoughCutContradiction[]; gaps: RoughCutGap[]; episodes: RoughCutEpisode[];
-  /** Cards of the chosen characters that the AI left out; they stay in Unassigned. */
-  unplaced: string[];
-  /** How many cards were moved back into their character's story order (flashbacks off). */
-  reordered: number;
+  outline: SeasonOutline;
+  episodes: EpisodeBuild[];
+  /** Cards of the chosen characters not in this cut; they stay in Unassigned. */
+  unused: string[];
+  /** Characters or episodes the AI couldn't finish, said plainly on the review screen. */
+  warnings: string[];
 }
 
 /** Scene cards of the chosen characters (owned by them), in each character's story order. */
@@ -42,15 +67,10 @@ export function roughCutCards(wall: StoryWall, characterIds: string[]): StoryWal
     .sort((a, b) => (order.get(a.ownerId)! - order.get(b.ownerId)!) || a.chronology - b.chronology);
 }
 
-/** Short ids (c1, c2…) for the request, so the reply is small and every id can be checked. */
-export function shortIds(cards: StoryWallCard[]): { toShort: Map<string, string>; toId: Map<string, string> } {
-  const toShort = new Map<string, string>(), toId = new Map<string, string>();
-  cards.forEach((card, i) => { toShort.set(card.id, `c${i + 1}`); toId.set(`c${i + 1}`, card.id); });
-  return { toShort, toId };
-}
-
 const clean = (text: string) => plainText(text).replace(/\s+/gu, " ").trim();
 const line = (label: string, value?: string) => value?.trim() ? `${label}: ${clean(value)}` : "";
+const nameOf = (wall: StoryWall, id: string) => wall.characters.find((item) => item.id === id)?.name ?? "";
+export const estimateTokens = (text: string) => Math.ceil(text.length / 3.6);
 
 /** The writer's own story material from the stages they ticked. Empty fields are left out. */
 export function storyMaterial(data: Partial<ProjectData>, sources: RoughCutSource[], characterNames: string[]): string {
@@ -90,46 +110,6 @@ export function storyMaterial(data: Partial<ProjectData>, sources: RoughCutSourc
   return parts.join("\n\n");
 }
 
-export function roughCutSystem(options: RoughCutOptions): string {
-  return [
-    "You are a story editor helping a screenwriter assemble a first rough cut of a series from character breakdowns.",
-    "Each character's story is told separately as numbered scene cards (in that character's own story order). Your job:",
-    "1. SHARED: find cards from different characters that are the same event or encounter seen from two sides.",
-    "2. CONTRADICTIONS: find facts that disagree between cards (who, when, where, what happened, who knows what). For each, suggest the smallest fix to ONE card, as its full corrected text keeping the writer's words and voice. Only change what the contradiction needs.",
-    "3. GAPS: find places where the story jumps (a needed scene, setup or payoff is missing). Describe what is missing in one sentence; do not write the scene.",
-    `4. EPISODES: arrange the cards into exactly ${options.episodes} episodes${options.scenesPerEpisode ? `, about ${options.scenesPerEpisode} cards each` : ""}. Interleave the characters' stories so each episode plays as one episode with rising tension and a strong ending. Give each episode a short working title (2-5 words) and a one-sentence summary.`,
-    options.allowFlashbacks
-      ? "Flashbacks are allowed: you may place a card earlier or later than its story order when it plays better, but do this sparingly."
-      : "Keep every character's cards in their story order (c-numbers for the same character must stay in ascending order). No flashbacks.",
-    "Use each card at most once. For a shared event, list both cards next to each other in the same episode. Leave out cards only if they truly don't belong.",
-    "Never invent new scene cards. Use only the c-ids given.",
-    'Reply with JSON only, no other text, in this shape: {"shared":[{"cards":["c1","c9"],"why":"..."}],"contradictions":[{"cards":["c3","c12"],"problem":"...","fix":{"card":"c12","text":"..."}}],"gaps":[{"episode":2,"after":"c5","note":"..."}],"episodes":[{"title":"...","summary":"...","cards":["c1","c9","c2"]}]}',
-    'For a gap at the start of an episode use "after":null. Keep "why", "problem" and "note" to one sentence.',
-  ].join("\n");
-}
-
-export function roughCutRequest(wall: StoryWall, options: RoughCutOptions, material: string): string {
-  const cards = roughCutCards(wall, options.characterIds);
-  const { toShort } = shortIds(cards);
-  const name = (id: string) => wall.characters.find((item) => item.id === id)?.name ?? "";
-  const blocks = options.characterIds.map((characterId) => {
-    const own = cards.filter((card) => card.ownerId === characterId);
-    if (!own.length) return "";
-    return `CHARACTER: ${name(characterId)}\n${own.map((card) => {
-      const others = card.participants.filter((id) => id !== characterId).map(name).filter(Boolean);
-      const text = clean(card.description) || clean(card.shortTitle);
-      return `${toShort.get(card.id)} [${card.ref}${card.movement ? `, ${card.movement}` : ""}]${others.length ? ` (with ${others.join(", ")})` : ""}: ${card.shortTitle && clean(card.description) ? `${clean(card.shortTitle)}. ` : ""}${text}`;
-    }).join("\n")}`;
-  }).filter(Boolean);
-  return [
-    `Series format: ${wall.format || "Series"}${wall.runtimeTarget ? `, ${wall.runtimeTarget}` : ""}${wall.logline ? `\nLogline: ${clean(wall.logline)}` : ""}`,
-    material ? `THE WRITER'S STORY MATERIAL\n${material}` : "",
-    options.document?.text.trim() ? `STORY DOCUMENT (${options.document.name})\n${options.document.text.trim()}` : "",
-    `SCENE CARDS\n${blocks.join("\n\n")}`,
-  ].filter(Boolean).join("\n\n");
-}
-
-export const estimateTokens = (text: string) => Math.ceil(text.length / 3.6);
 
 function jsonIn(reply: string): unknown {
   const fenced = reply.match(/```(?:json)?\s*([\s\S]*?)```/u)?.[1] ?? reply;
@@ -139,241 +119,148 @@ function jsonIn(reply: string): unknown {
 }
 const str = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const list = (value: unknown) => Array.isArray(value) ? value : [];
+/** c1, c2… for the cards of one request; the reply is checked against them. */
+const localId = (ids: string[]) => (value: unknown) => { const m = str(value).toLowerCase().match(/^c(\d+)$/u); const i = m ? Number(m[1]) - 1 : -1; return i >= 0 && i < ids.length ? ids[i] : null; };
+const header = (wall: StoryWall) => `Series format: ${wall.format || "Series"}${wall.logline ? `\nLogline: ${clean(wall.logline)}` : ""}`;
+const documentBlock = (options: RoughCutOptions) => options.document?.text.trim() ? `STORY DOCUMENT (${options.document.name}), the writer's story. Follow it.\n${options.document.text.trim()}` : "";
+const cardText = (wall: StoryWall, card: StoryWallCard) => {
+  const others = card.participants.filter((id) => id !== card.ownerId).map((id) => nameOf(wall, id)).filter(Boolean);
+  const text = clean(card.description) || clean(card.shortTitle);
+  return `[${card.ref}, ${nameOf(wall, card.ownerId)}${card.movement ? `, ${card.movement}` : ""}]${others.length ? ` (with ${others.join(", ")})` : ""}: ${card.shortTitle && clean(card.description) ? `${clean(card.shortTitle)}. ` : ""}${text}`;
+};
 
-/**
- * Reads the AI's reply into a plan that only uses real cards: unknown ids are dropped, each card is used once, the
- * episode count is exactly what the writer asked for, and (flashbacks off) every character's cards keep story order.
- */
-export function parseRoughCut(reply: string, wall: StoryWall, options: RoughCutOptions): RoughCutPlan {
-  const raw = jsonIn(reply) as Record<string, unknown>;
-  const cards = roughCutCards(wall, options.characterIds);
-  const { toId } = shortIds(cards);
-  const byId = new Map(cards.map((card) => [card.id, card]));
-  const id = (value: unknown) => toId.get(str(value).toLowerCase()) ?? null;
+// ── Step 1: the season outline ──────────────────────────────────────────────────────────────────
 
-  // Episodes: exactly N; extra episodes' cards go to the last one; a card is used once.
-  const used = new Set<string>();
-  const episodes: RoughCutEpisode[] = Array.from({ length: options.episodes }, () => ({ title: "", summary: "", cards: [] as string[] }));
-  list(raw.episodes).forEach((value, i) => {
-    const item = value as Record<string, unknown>;
-    const target = episodes[Math.min(i, options.episodes - 1)];
-    if (i < options.episodes) { target.title = str(item.title).slice(0, 80); target.summary = str(item.summary).slice(0, 300); }
-    for (const card of list(item.cards)) { const cardId = id(card); if (cardId && !used.has(cardId)) { used.add(cardId); target.cards.push(cardId); } }
-  });
-
-  let reordered = 0;
-  if (!options.allowFlashbacks) {
-    // Each character's cards keep the slots they were given, but fill them in story order.
-    const slots: { episode: number; index: number }[] = [];
-    episodes.forEach((episode, e) => episode.cards.forEach((_, index) => slots.push({ episode: e, index })));
-    for (const characterId of options.characterIds) {
-      const mine = slots.filter((slot) => byId.get(episodes[slot.episode].cards[slot.index])?.ownerId === characterId);
-      const ids = mine.map((slot) => episodes[slot.episode].cards[slot.index]);
-      const sorted = [...ids].sort((a, b) => byId.get(a)!.chronology - byId.get(b)!.chronology);
-      sorted.forEach((cardId, k) => { if (ids[k] !== cardId) reordered++; });
-      mine.forEach((slot, k) => { episodes[slot.episode].cards[slot.index] = sorted[k]; });
-    }
-  }
-
-  const shared: RoughCutShared[] = [];
-  const inShared = new Set<string>();
-  for (const value of list(raw.shared)) {
-    const item = value as Record<string, unknown>;
-    const ids = [...new Set(list(item.cards).map(id).filter((v): v is string => Boolean(v)))].filter((cardId) => !inShared.has(cardId));
-    // A shared event joins different characters' cards.
-    if (ids.length < 2 || new Set(ids.map((cardId) => byId.get(cardId)!.ownerId)).size < 2) continue;
-    ids.forEach((cardId) => inShared.add(cardId));
-    shared.push({ cards: ids, why: str(item.why).slice(0, 300) });
-  }
-
-  const contradictions: RoughCutContradiction[] = [];
-  for (const value of list(raw.contradictions)) {
-    const item = value as Record<string, unknown>;
-    const ids = [...new Set(list(item.cards).map(id).filter((v): v is string => Boolean(v)))];
-    const problem = str(item.problem);
-    if (!ids.length || !problem) continue;
-    const fixRaw = (item.fix ?? {}) as Record<string, unknown>;
-    const fixCard = id(fixRaw.card), fixText = str(fixRaw.text);
-    const fix = fixCard && fixText && fixText !== clean(byId.get(fixCard)!.description) ? { card: fixCard, text: fixText } : undefined;
-    contradictions.push({ cards: ids, problem: problem.slice(0, 400), fix });
-  }
-
-  const gaps: RoughCutGap[] = [];
-  for (const value of list(raw.gaps)) {
-    const item = value as Record<string, unknown>;
-    const note = str(item.note);
-    const episode = Math.round(Number(item.episode));
-    if (!note || !(episode >= 1 && episode <= options.episodes)) continue;
-    const after = id(item.after);
-    gaps.push({ episode, after: after && episodes[episode - 1].cards.includes(after) ? after : null, note: note.slice(0, 300) });
-  }
-
-  const unplaced = cards.map((card) => card.id).filter((cardId) => !used.has(cardId));
-  return { shared, contradictions, gaps, episodes, unplaced, reordered };
-}
-
-export interface RoughCutChoices {
-  /** Indexes of shared events to combine. */
-  shared: Set<number>;
-  /** Indexes of contradictions whose fix to apply. */
-  fixes: Set<number>;
-  /** Indexes of gaps to add as GAP sticky notes. */
-  gaps: Set<number>;
-}
-
-/**
- * Makes the rough cut: a new arrangement (made active) with its own episodes, titles and summaries. Ticked shared events
- * become one new shared card (both originals are kept, untouched); tapped fixes change the card's text and keep the
- * original on the card; ticked gaps become GAP sticky notes. Main and every other arrangement are untouched.
- */
-export function createRoughCut(wall: StoryWall, plan: RoughCutPlan, choices: RoughCutChoices, name: string, kindName = "Episode"): StoryWall {
-  let next = wall;
-  plan.contradictions.forEach((item, i) => {
-    if (!choices.fixes.has(i) || !item.fix) return;
-    const card = next.cards.find((c) => c.id === item.fix!.card);
-    if (!card) return;
-    next = updateCard(next, card.id, { description: item.fix.text, aiEdit: { original: card.aiEdit?.original ?? card.description, reason: item.problem } });
-  });
-
-  const made = addArrangementWithEpisodes(next, name, plan.episodes.map((episode, i) => ({ name: `${kindName} ${i + 1}`, title: episode.title, summary: episode.summary })));
-  next = made.wall;
-
-  // Shared events: the first card's place in the cut becomes the shared card; the others leave the cut.
-  const replace = new Map<string, string>(), drop = new Set<string>();
-  plan.shared.forEach((item, i) => {
-    if (!choices.shared.has(i)) return;
-    const sources = item.cards.map((cardId) => next.cards.find((c) => c.id === cardId)).filter((c): c is StoryWallCard => Boolean(c));
-    if (sources.length < 2) return;
-    const [first] = sources;
-    const added = addCard(next, {
-      ownerId: first.ownerId, shortTitle: `Shared: ${first.shortTitle}`, movement: first.movement, chronology: first.chronology,
-      participants: [...new Set(sources.flatMap((c) => [c.ownerId, ...c.participants]).filter(Boolean))],
-      description: sources.map((c) => `${c.ref}: ${c.description.trim() || c.shortTitle}`).join("\n\n"),
-      sharedFrom: sources.map((c) => c.id), status: "Needs review", source: { mode: "manual", ai: true },
-    });
-    next = added.wall;
-    const placedFirst = plan.episodes.some((episode) => episode.cards.includes(first.id)) ? first.id : sources.find((c) => plan.episodes.some((e) => e.cards.includes(c.id)))?.id;
-    if (placedFirst) replace.set(placedFirst, added.card.id);
-    sources.forEach((c) => { if (c.id !== placedFirst) drop.add(c.id); });
-  });
-
-  plan.episodes.forEach((episode, e) => {
-    const containerId = made.containerIds[e];
-    for (const cardId of episode.cards) {
-      if (drop.has(cardId)) continue;
-      next = placeCard(next, replace.get(cardId) ?? cardId, containerId);
-    }
-  });
-  plan.gaps.forEach((gap, i) => {
-    if (!choices.gaps.has(i)) return;
-    const containerId = made.containerIds[gap.episode - 1];
-    const after = gap.after ? replace.get(gap.after) ?? (drop.has(gap.after) ? null : gap.after) : null;
-    const first = next.arrangements.find((a) => a.id === made.arrangementId)!.placements.find((p) => p.containerId === containerId)?.cardId;
-    next = addNote(next, `GAP: ${gap.note}`, after ? { after } : first ? { before: first } : { containerId }, NOTE_COLOURS[1]).wall;
-  });
-  return next;
-}
-
-/** Puts back the card's text from before an AI fix. */
-export function restoreOriginal(wall: StoryWall, cardId: string): StoryWall {
-  const card = wall.cards.find((item) => item.id === cardId);
-  if (!card?.aiEdit) return wall;
-  return updateCard(wall, cardId, { description: card.aiEdit.original, aiEdit: undefined });
-}
-
-// ── Large stories: plan the season, then each episode ────────────────────────────────────────────
-
-/** Above this many cards (or this request size) one request would rush or drop cards, so it's done in steps. */
-export const LARGE_CARDS = 120;
-export const LARGE_TOKENS = 45000;
-export function isLargeStory(wall: StoryWall, options: RoughCutOptions, material: string): boolean {
-  const count = roughCutCards(wall, options.characterIds).length;
-  return count > LARGE_CARDS || estimateTokens(roughCutRequest(wall, options, material)) > LARGE_TOKENS;
-}
-
-/** Step 1 for a large story: which events go in which episode, from short card lines, plus shared events. */
-export function planSystem(options: RoughCutOptions): string {
+export function outlineSystem(options: RoughCutOptions): string {
+  const beats = BEATS[options.runtime];
   return [
-    "You are a story editor helping a screenwriter plan a first rough cut of a series from character breakdowns.",
-    "Each character's story is given as numbered scene cards (short form), in that character's own story order. This is step 1 of 2: plan the season.",
-    "1. SHARED: find cards from different characters that are the same event or encounter seen from two sides.",
-    `2. EPISODES: assign the cards to exactly ${options.episodes} episodes${options.scenesPerEpisode ? `, about ${options.scenesPerEpisode} cards each` : ""}. Interleave the characters' stories so each episode has its own shape and a strong ending. Give each episode a short working title (2-5 words) and a one-sentence summary. The order inside an episode will be refined in step 2.`,
-    options.allowFlashbacks ? "Flashbacks are allowed but use them sparingly." : "Keep every character's cards in their story order across the season. No flashbacks.",
-    "Use each card at most once; list both cards of a shared event in the same episode. Use only the c-ids given; never invent cards.",
-    'Reply with JSON only: {"shared":[{"cards":["c1","c9"],"why":"..."}],"episodes":[{"title":"...","summary":"...","cards":["c1","c9","c2"]}]}',
+    "You are a senior TV story editor. A screenwriter has broken a series down into each character's scene cards, and written the story in a story document. Plan the season the way a writers' room would, before any card is placed.",
+    `The season has exactly ${options.episodes} episodes of ${options.runtime} minutes.`,
+    STRUCTURE[options.runtime],
+    `Season shape: episode 1 establishes the world, the main characters and the central question, and ends on a hook; the middle episode (about episode ${Math.ceil(options.episodes / 2)}) holds the season's midpoint turn; the stakes escalate episode by episode; the final episode delivers the season climax and either resolves the central question or opens the next season.`,
+    "The story document is the authority: follow its order of events, its turning points and its ending. Where it is silent, use the scene cards; never invent major events that neither contains. Each character's cards are listed in that character's own story order.",
+    `For every episode give a working title (2-5 words), a one-sentence summary, and for each beat (${beats.join(", ")}) one or two sentences of what happens there, taken from the document and cards. If the story genuinely has nothing for a beat, leave its text empty: it will be shown to the writer as a gap.`,
+    `Reply with JSON only: {"episodes":[{"title":"...","summary":"...","beats":[${beats.map((b) => `{"beat":"${b}","text":"..."}`).join(",")}]}]}`,
   ].join("\n");
 }
-export function planRequest(wall: StoryWall, options: RoughCutOptions, material: string): string {
+
+export function outlineRequest(wall: StoryWall, options: RoughCutOptions, material: string): string {
   const cards = roughCutCards(wall, options.characterIds);
-  const { toShort } = shortIds(cards);
-  const name = (id: string) => wall.characters.find((item) => item.id === id)?.name ?? "";
-  const short = (card: StoryWallCard) => { const text = clean(card.shortTitle) || clean(card.description); return text.length > 110 ? `${text.slice(0, 107)}…` : text; };
-  const blocks = options.characterIds.map((characterId) => {
-    const own = cards.filter((card) => card.ownerId === characterId);
-    return own.length ? `CHARACTER: ${name(characterId)}\n${own.map((card) => `${toShort.get(card.id)} [${card.ref}]: ${short(card)}`).join("\n")}` : "";
+  const short = (card: StoryWallCard) => { const text = clean(card.shortTitle) || clean(card.description); return text.length > 120 ? `${text.slice(0, 117)}…` : text; };
+  const blocks = options.characterIds.map((id) => {
+    const own = cards.filter((card) => card.ownerId === id);
+    return own.length ? `CHARACTER: ${nameOf(wall, id)} (${own.length} cards)\n${own.map((card) => `${card.ref}: ${short(card)}`).join("\n")}` : "";
   }).filter(Boolean);
-  return [
-    `Series format: ${wall.format || "Series"}${wall.logline ? `\nLogline: ${clean(wall.logline)}` : ""}`,
-    material ? `THE WRITER'S STORY MATERIAL\n${material}` : "",
-    options.document?.text.trim() ? `STORY DOCUMENT (${options.document.name})\n${options.document.text.trim()}` : "",
-    `SCENE CARDS (short form)\n${blocks.join("\n\n")}`,
-  ].filter(Boolean).join("\n\n");
+  return [header(wall), documentBlock(options), material ? `THE WRITER'S STORY MATERIAL\n${material}` : "", `SCENE CARDS (short form, each character in story order)\n${blocks.join("\n\n")}`].filter(Boolean).join("\n\n");
 }
 
-// ── One episode: refine its order, check it, find its gaps ───────────────────────────────────────
+/** Exactly the episodes asked for, each with every beat of the structure in order (a missing beat is empty: a gap). */
+export function parseOutline(reply: string, options: RoughCutOptions): SeasonOutline {
+  const raw = jsonIn(reply) as Record<string, unknown>;
+  const beats = BEATS[options.runtime];
+  const given = list(raw.episodes);
+  if (!given.length) throw new Error("The AI didn't return a season outline. Try again.");
+  const episodes = Array.from({ length: options.episodes }, (_, i) => {
+    const item = (given[i] ?? {}) as Record<string, unknown>;
+    const said = new Map(list(item.beats).map((b) => [str((b as Record<string, unknown>).beat).toLowerCase(), str((b as Record<string, unknown>).text)]));
+    return { title: str(item.title).slice(0, 80), summary: str(item.summary).slice(0, 400), beats: beats.map((beat) => ({ beat, text: (said.get(beat.toLowerCase()) ?? "").slice(0, 600) })) };
+  });
+  return { episodes };
+}
 
-export interface EpisodeContext { number: number; total: number; title?: string; summary?: string; previous?: string; next?: string }
-export interface EpisodePass { title: string; summary: string; cards: string[]; contradictions: RoughCutContradiction[]; gaps: { after: string | null; note: string }[]; reordered: number }
+export const outlineText = (outline: SeasonOutline) => outline.episodes.map((e, i) =>
+  `EPISODE ${i + 1}: ${e.title}\n${e.summary}\n${e.beats.map((b) => `- ${b.beat}: ${b.text || "(nothing yet)"}`).join("\n")}`).join("\n\n");
 
-export function episodeSystem(allowFlashbacks: boolean): string {
+// ── Step 2: sort each character's cards into episodes ───────────────────────────────────────────
+
+export function sortSystem(options: RoughCutOptions): string {
   return [
-    "You are a story editor working on one episode of a screenwriter's series rough cut. You get the episode's scene cards in full.",
-    "1. ORDER: put the cards in the order that plays best as an episode, with rising tension and a strong ending.",
-    allowFlashbacks ? "Flashbacks are allowed but use them sparingly." : "Keep every character's cards in their story order (same character: ascending c-number). No flashbacks.",
-    "2. CONTRADICTIONS: find facts that disagree between cards (who, when, where, what happened, who knows what). For each, suggest the smallest fix to ONE card, as its full corrected text in the writer's words and voice.",
-    "3. GAPS: find places inside this episode where the story jumps. Describe what is missing in one sentence; do not write the scene.",
-    "4. Give the episode a short working title (2-5 words) and a one-sentence summary.",
-    "Use every card exactly once and only the c-ids given.",
-    'Reply with JSON only: {"title":"...","summary":"...","cards":["c2","c1","c3"],"contradictions":[{"cards":["c1","c3"],"problem":"...","fix":{"card":"c3","text":"..."}}],"gaps":[{"after":"c1","note":"..."}]}',
-    'For a gap at the very start use "after":null.',
+    "You are a TV story editor sorting one character's scene cards into the episodes of an agreed season outline.",
+    `For every card, give the number of the episode (1-${options.episodes}) whose events it belongs to, following the outline. A card belongs where its event happens in the story, not where it would be convenient.`,
+    `Give 0 for a card that this cut doesn't need: background, a repeat of an event already told, or detail too small for a ${options.runtime}-minute episode. Each episode holds only about ${SCENE_RANGE[options.runtime].join("-")} scenes across all characters, so keep what drives the story.`,
+    options.allowFlashbacks ? "Flashbacks are allowed sparingly." : "Keep the character's story order: episode numbers never go down from one card to the next.",
+    'Reply with JSON only: {"cards":[{"id":"c1","episode":1}]} with every card listed once.',
   ].join("\n");
 }
-export function episodeRequest(wall: StoryWall, cardIds: string[], context: EpisodeContext, material: string): string {
-  const name = (id: string) => wall.characters.find((item) => item.id === id)?.name ?? "";
-  const lines = cardIds.map((id, i) => {
-    const card = wall.cards.find((item) => item.id === id)!;
-    const others = card.participants.filter((p) => p !== card.ownerId).map(name).filter(Boolean);
-    const text = clean(card.description) || clean(card.shortTitle);
-    return `c${i + 1} [${card.ref}${name(card.ownerId) ? `, ${name(card.ownerId)}` : ""}]${others.length ? ` (with ${others.join(", ")})` : ""}: ${card.shortTitle && clean(card.description) ? `${clean(card.shortTitle)}. ` : ""}${text}`;
-  });
-  const capped = material.length > 6000 ? `${material.slice(0, 6000)}…` : material;
+
+export function sortRequest(wall: StoryWall, characterId: string, cardIds: string[], outline: SeasonOutline): string {
+  const lines = cardIds.map((id, i) => `c${i + 1} ${cardText(wall, wall.cards.find((c) => c.id === id)!)}`);
+  return [header(wall), `SEASON OUTLINE\n${outlineText(outline)}`, `CARDS OF ${nameOf(wall, characterId).toUpperCase()}, in story order\n${lines.join("\n")}`].join("\n\n");
+}
+
+/** Episode number for each card (0 = not in this cut). A card the AI left out is not in this cut. */
+export function parseSort(reply: string, cardIds: string[], episodes: number, allowFlashbacks = true): Map<string, number> {
+  const raw = jsonIn(reply) as Record<string, unknown>;
+  const local = localId(cardIds);
+  const out = new Map<string, number>(cardIds.map((id) => [id, 0]));
+  for (const value of list(raw.cards)) {
+    const item = value as Record<string, unknown>;
+    const id = local(item.id);
+    const n = Math.round(Number(item.episode));
+    if (id && n >= 0 && n <= episodes) out.set(id, n);
+  }
+  if (!allowFlashbacks) {
+    // Story order: a card never lands in an earlier episode than the card before it.
+    let floor = 0;
+    for (const id of cardIds) { const n = out.get(id)!; if (n === 0) continue; if (n < floor) out.set(id, floor); else floor = n; }
+  }
+  return out;
+}
+
+// ── Step 3: build each episode ──────────────────────────────────────────────────────────────────
+
+export function buildSystem(options: RoughCutOptions): string {
+  const beats = BEATS[options.runtime];
+  const [low, high] = SCENE_RANGE[options.runtime];
+  const target = options.scenesPerEpisode ? `about ${options.scenesPerEpisode} scenes` : `${low}-${high} scenes`;
   return [
-    `Episode ${context.number} of ${context.total}${context.title ? `: ${context.title}` : ""}${context.summary ? `\nPlanned summary: ${context.summary}` : ""}`,
-    context.previous ? `Previous episode: ${context.previous}` : "",
-    context.next ? `Next episode: ${context.next}` : "",
-    wall.logline ? `Logline: ${clean(wall.logline)}` : "",
-    capped ? `THE WRITER'S STORY MATERIAL\n${capped}` : "",
-    `SCENE CARDS IN THIS EPISODE\n${lines.join("\n")}`,
+    "You are a TV story editor assembling one episode of a series from scene cards, as a first rough cut. Make it play as an episode: follow the story document and the episode's outline, beat by beat.",
+    STRUCTURE[options.runtime],
+    `Build ${target}. Each scene is one card, or several cards that tell the SAME moment from different characters (they will be merged into one scene). Put each scene under its beat (${beats.join(", ")}), in the order the episode plays.`,
+    options.allowFlashbacks ? "Flashbacks are allowed sparingly." : "Within each character, keep story order: a character's later card never plays before an earlier one.",
+    "Leave out cards this episode doesn't need (list them as unused); never force a card in.",
+    "GAPS: for every beat the cards don't cover, or a jump the story needs filled, add a gap: one sentence on what is missing, quoting the story document where it says what happens. Never write the scene.",
+    "CONTRADICTIONS: facts that disagree between cards (who, when, where, what happened, who knows what). Suggest the smallest fix to ONE card, as its full corrected text in the writer's words.",
+    "Use only the c-ids given, each card at most once. Give the episode a working title (2-5 words) and a one-sentence summary.",
+    `Reply with JSON only: {"title":"...","summary":"...","scenes":[{"beat":"${beats[0]}","cards":["c3","c7"],"why":"one short reason"}],"gaps":[{"beat":"${beats[beats.length - 2]}","note":"..."}],"unused":["c9"],"contradictions":[{"cards":["c1","c3"],"problem":"...","fix":{"card":"c3","text":"..."}}]}`,
+  ].join("\n");
+}
+
+export function buildRequest(wall: StoryWall, options: RoughCutOptions, outline: SeasonOutline, index: number, cardIds: string[], material: string): string {
+  const episode = outline.episodes[index];
+  const near = (i: number) => outline.episodes[i] ? `${outline.episodes[i].title}: ${outline.episodes[i].summary}` : "";
+  return [
+    header(wall),
+    documentBlock(options),
+    material ? `THE WRITER'S STORY MATERIAL\n${material.length > 8000 ? `${material.slice(0, 8000)}…` : material}` : "",
+    `EPISODE ${index + 1} OF ${outline.episodes.length}: ${episode.title}\n${episode.summary}\n${episode.beats.map((b) => `- ${b.beat}: ${b.text || "(nothing planned yet)"}`).join("\n")}`,
+    index > 0 ? `Previous episode: ${near(index - 1)}` : "",
+    index < outline.episodes.length - 1 ? `Next episode: ${near(index + 1)}` : "",
+    `CARDS FOR THIS EPISODE (each character in story order)\n${cardIds.map((id, i) => `c${i + 1} ${cardText(wall, wall.cards.find((c) => c.id === id)!)}`).join("\n") || "(none)"}`,
   ].filter(Boolean).join("\n\n");
 }
 
-/** Reads one episode's reply. Every card of the episode stays in it (any the AI left out go at the end). */
-export function parseEpisodePass(reply: string, wall: StoryWall, cardIds: string[], allowFlashbacks: boolean): EpisodePass {
+/** Reads one episode: scenes in beat order, each card once; cards it didn't place are unused. */
+export function parseBuild(reply: string, wall: StoryWall, cardIds: string[], options: RoughCutOptions): EpisodeBuild {
   const raw = jsonIn(reply) as Record<string, unknown>;
-  const local = (value: unknown) => { const m = str(value).toLowerCase().match(/^c(\d+)$/u); const i = m ? Number(m[1]) - 1 : -1; return i >= 0 && i < cardIds.length ? cardIds[i] : null; };
-  const order: string[] = [];
-  for (const value of list(raw.cards)) { const id = local(value); if (id && !order.includes(id)) order.push(id); }
-  for (const id of cardIds) if (!order.includes(id)) order.push(id);
-  let reordered = 0;
-  if (!allowFlashbacks) {
-    const byId = new Map(wall.cards.map((card) => [card.id, card]));
-    for (const owner of new Set(order.map((id) => byId.get(id)?.ownerId ?? ""))) {
-      const slots = order.map((id, i) => byId.get(id)?.ownerId === owner ? i : -1).filter((i) => i >= 0);
-      const ids = slots.map((i) => order[i]);
-      const sorted = [...ids].sort((a, b) => (byId.get(a)?.chronology ?? 0) - (byId.get(b)?.chronology ?? 0));
-      sorted.forEach((id, k) => { if (ids[k] !== id) reordered++; order[slots[k]] = id; });
-    }
+  const beats = BEATS[options.runtime];
+  const local = localId(cardIds);
+  const beatOf = (value: unknown, fallback: string) => beats.find((b) => b.toLowerCase() === str(value).toLowerCase()) ?? fallback;
+  const used = new Set<string>();
+  const scenes: RoughCutScene[] = [];
+  let last = beats[0];
+  for (const value of list(raw.scenes)) {
+    const item = value as Record<string, unknown>;
+    const ids = list(item.cards).map(local).filter((id): id is string => Boolean(id) && !used.has(id!));
+    if (!ids.length) continue;
+    ids.forEach((id) => used.add(id));
+    last = beatOf(item.beat, last);
+    scenes.push({ beat: last, cards: [...new Set(ids)], why: str(item.why).slice(0, 200) });
   }
+  // Beat order is the structure's order; scenes keep their order within a beat.
+  scenes.sort((a, b) => beats.indexOf(a.beat) - beats.indexOf(b.beat));
+  const gaps = list(raw.gaps).map((value) => { const item = value as Record<string, unknown>; return { beat: beatOf(item.beat, beats[beats.length - 1]), note: str(item.note).slice(0, 400) }; })
+    .filter((gap) => gap.note).sort((a, b) => beats.indexOf(a.beat) - beats.indexOf(b.beat));
   const contradictions: RoughCutContradiction[] = [];
   for (const value of list(raw.contradictions)) {
     const item = value as Record<string, unknown>;
@@ -385,60 +272,154 @@ export function parseEpisodePass(reply: string, wall: StoryWall, cardIds: string
     const current = fixCard ? clean(wall.cards.find((c) => c.id === fixCard)?.description ?? "") : "";
     contradictions.push({ cards: ids, problem: problem.slice(0, 400), fix: fixCard && fixText && fixText !== current ? { card: fixCard, text: fixText } : undefined });
   }
-  const gaps = list(raw.gaps).map((value) => { const item = value as Record<string, unknown>; return { after: local(item.after), note: str(item.note).slice(0, 300) }; }).filter((gap) => gap.note);
-  return { title: str(raw.title).slice(0, 80), summary: str(raw.summary).slice(0, 300), cards: order, contradictions, gaps, reordered };
+  // Story order is checked, not forced: the writer sees how many scenes play out of a character's order.
+  let outOfOrder = 0;
+  const seen = new Map<string, number>();
+  for (const scene of scenes) for (const id of scene.cards) {
+    const card = wall.cards.find((c) => c.id === id);
+    if (!card) continue;
+    if ((seen.get(card.ownerId) ?? -Infinity) > card.chronology) outOfOrder++;
+    seen.set(card.ownerId, Math.max(seen.get(card.ownerId) ?? -Infinity, card.chronology));
+  }
+  return { title: str(raw.title).slice(0, 80), summary: str(raw.summary).slice(0, 400), scenes, gaps, contradictions,
+    unused: cardIds.filter((id) => !used.has(id)), outOfOrder: options.allowFlashbacks ? 0 : outOfOrder };
 }
 
-/** Puts a season plan and its episode passes together into one plan for the review screen. */
-export function mergeEpisodePasses(plan: RoughCutPlan, passes: (EpisodePass | null)[]): RoughCutPlan {
-  const episodes = plan.episodes.map((episode, i) => { const pass = passes[i]; return pass ? { title: pass.title || episode.title, summary: pass.summary || episode.summary, cards: pass.cards } : episode; });
-  const contradictions = [...plan.contradictions, ...passes.flatMap((pass) => pass?.contradictions ?? [])];
-  const gaps = [...plan.gaps, ...passes.flatMap((pass, i) => (pass?.gaps ?? []).map((gap) => ({ episode: i + 1, after: gap.after, note: gap.note })))];
-  return { ...plan, episodes, contradictions, gaps, reordered: plan.reordered + passes.reduce((n, pass) => n + (pass?.reordered ?? 0), 0) };
+/**
+ * Every beat is either told by a scene or marked as a gap: a beat with no scene and no gap from the AI gets one, quoting
+ * the outline. The structure decides where gaps go, so none is ever lost or bunched at the top.
+ */
+export function fillBeatGaps(build: EpisodeBuild, episode: OutlineEpisode): EpisodeBuild {
+  const gaps = [...build.gaps];
+  for (const { beat, text } of episode.beats) {
+    if (build.scenes.some((s) => s.beat === beat) || gaps.some((g) => g.beat === beat)) continue;
+    gaps.push({ beat, note: text.trim() ? `The outline says: ${text.trim()} No card shows this yet.` : "Nothing in the outline or the cards for this beat yet." });
+  }
+  const order = episode.beats.map((b) => b.beat);
+  return { ...build, gaps: gaps.sort((a, b) => order.indexOf(a.beat) - order.indexOf(b.beat)) };
+}
+
+/** Puts the outline and every episode together; a failed episode keeps its outline and its cards go unused. */
+export function mergePlan(outline: SeasonOutline, builds: (EpisodeBuild | null)[], notInCut: string[], warnings: string[] = []): RoughCutPlan {
+  const episodes = outline.episodes.map((e, i) => builds[i] ? fillBeatGaps(builds[i]!, e) : { title: e.title, summary: e.summary, scenes: [], gaps: [], unused: [], contradictions: [], outOfOrder: 0 });
+  // The outline is what the writer approved (and may have edited): its title and summary win.
+  episodes.forEach((e, i) => { e.title = outline.episodes[i].title || e.title; e.summary = outline.episodes[i].summary || e.summary; });
+  return { outline, episodes, unused: [...notInCut, ...episodes.flatMap((e) => e.unused)], warnings };
+}
+
+/** A rough size of the whole run, shown before anything is sent. */
+export function roughCutSize(wall: StoryWall, options: RoughCutOptions, material: string): { requests: number; tokens: number } {
+  const cards = roughCutCards(wall, options.characterIds);
+  const chars = options.characterIds.filter((id) => cards.some((c) => c.ownerId === id)).length;
+  const full = estimateTokens(cards.map((c) => cardText(wall, c)).join("\n"));
+  const outline = options.episodes * BEATS[options.runtime].length * 40;
+  const doc = estimateTokens(documentBlock(options)) + Math.min(estimateTokens(material), 2300);
+  const tokens = estimateTokens(outlineSystem(options) + outlineRequest(wall, options, material)) + outline
+    + chars * (outline + 600) + full + cards.length * 12
+    + options.episodes * (doc + outline / options.episodes + 1500) + full + options.episodes * 2500;
+  return { requests: 1 + chars + options.episodes, tokens };
+}
+
+export interface RoughCutChoices {
+  /** Merge cards that tell the same moment into one scene. */
+  merge: boolean;
+  /** "e:i" keys of contradictions (episode index, contradiction index) whose fix to apply. */
+  fixes: Set<string>;
+  /** "e:i" keys of gaps to add as GAP sticky notes. */
+  gaps: Set<string>;
+}
+
+/** One new scene card for cards that tell the same moment; the originals are kept unchanged. */
+function mergedCard(wall: StoryWall, sources: StoryWallCard[]): { wall: StoryWall; id: string } {
+  const [first] = sources;
+  const added = addCard(wall, {
+    ownerId: first.ownerId, shortTitle: `Shared: ${first.shortTitle}`, movement: first.movement, chronology: first.chronology,
+    participants: [...new Set(sources.flatMap((c) => [c.ownerId, ...c.participants]).filter(Boolean))],
+    description: sources.map((c) => `${c.ref}: ${c.description.trim() || c.shortTitle}`).join("\n\n"),
+    sharedFrom: sources.map((c) => c.id), status: "Needs review", source: { mode: "manual", ai: true },
+  });
+  return { wall: added.wall, id: added.card.id };
+}
+
+function applyFix(wall: StoryWall, item: RoughCutContradiction): StoryWall {
+  const card = item.fix && wall.cards.find((c) => c.id === item.fix!.card);
+  return card ? updateCard(wall, card.id, { description: item.fix!.text, aiEdit: { original: card.aiEdit?.original ?? card.description, reason: item.problem } }) : wall;
+}
+
+/** Places one episode's scenes beat by beat, with each ticked gap where its beat falls. */
+function placeEpisode(wall: StoryWall, containerId: string, build: EpisodeBuild, beats: string[], merge: boolean, gapOn: (i: number) => boolean): StoryWall {
+  let next = wall;
+  for (const beat of beats) {
+    for (const scene of build.scenes.filter((s) => s.beat === beat)) {
+      const sources = scene.cards.map((id) => next.cards.find((c) => c.id === id)).filter((c): c is StoryWallCard => Boolean(c));
+      if (merge && sources.length > 1) { const made = mergedCard(next, sources); next = placeCard(made.wall, made.id, containerId); }
+      else for (const card of sources) next = placeCard(next, card.id, containerId);
+    }
+    build.gaps.forEach((gap, i) => { if (gap.beat === beat && gapOn(i)) next = addNote(next, `GAP: ${gap.beat}. ${gap.note}`, { containerId }, NOTE_COLOURS[1]).wall; });
+  }
+  return next;
+}
+
+/**
+ * Makes the rough cut: a new arrangement (made active) with its own episodes, titles, summaries and outline beats.
+ * Scenes go in beat order; merged scenes become one new shared card (originals kept, untouched); tapped fixes change
+ * the card's text and keep the original; ticked gaps become GAP sticky notes where their beat falls. Cards not in the
+ * cut stay in Unassigned. Main and every other arrangement are untouched.
+ */
+export function createRoughCut(wall: StoryWall, plan: RoughCutPlan, choices: RoughCutChoices, name: string, runtime: Runtime, kindName = "Episode"): StoryWall {
+  let next = wall;
+  plan.episodes.forEach((e, ei) => e.contradictions.forEach((item, i) => { if (choices.fixes.has(`${ei}:${i}`)) next = applyFix(next, item); }));
+  const made = addArrangementWithEpisodes(next, name, plan.episodes.map((episode, i) => ({ name: `${kindName} ${i + 1}`, title: episode.title, summary: episode.summary, beats: plan.outline.episodes[i]?.beats })));
+  next = made.wall;
+  plan.episodes.forEach((episode, ei) => { next = placeEpisode(next, made.containerIds[ei], episode, BEATS[runtime], choices.merge, (i) => choices.gaps.has(`${ei}:${i}`)); });
+  return next;
+}
+
+/** Puts back the card's text from before an AI fix. */
+export function restoreOriginal(wall: StoryWall, cardId: string): StoryWall {
+  const card = wall.cards.find((item) => item.id === cardId);
+  if (!card?.aiEdit) return wall;
+  return updateCard(wall, cardId, { description: card.aiEdit.original, aiEdit: undefined });
 }
 
 const isGapNote = (card: StoryWallCard) => isNote(card) && /^\s*GAP:/iu.test(plainText(card.description));
 
+// ── Re-assemble one episode ───────────────────────────────────────────────────────────────────────
+
+/** The outline an existing episode is rebuilt to: its saved beats, or the structure's beats with its title and summary. */
+export function episodeOutline(wall: StoryWall, containerId: string, runtime: Runtime): { outline: SeasonOutline; index: number } {
+  const list = wall.containers.filter((c) => c.arrangementId === wall.containers.find((x) => x.id === containerId)?.arrangementId);
+  const index = Math.max(0, list.findIndex((c) => c.id === containerId));
+  const episodes = list.map((c) => ({ title: c.title ?? c.name, summary: c.summary ?? "", beats: BEATS[runtime].map((beat) => ({ beat, text: c.beats?.find((b) => b.beat === beat)?.text ?? "" })) }));
+  return { outline: { episodes }, index };
+}
+
 /**
- * Applies a re-assembled episode in the current arrangement: its scene cards take the new order (sticky notes keep their
- * place before the card they were before), old GAP notes go, ticked new gaps come in, tapped fixes apply (original kept),
- * and, if chosen, the new title and summary replace the old.
+ * Applies a re-assembled episode in the current arrangement: its scenes take the new beat order (sticky notes keep their
+ * place before the card they followed), old GAP notes go and ticked new gaps come in where their beat falls, tapped fixes
+ * apply (original kept), cards the AI left out stay at the end unless moved out, and the new title can replace the old.
  */
-export function applyEpisodePass(wall: StoryWall, containerId: string, pass: EpisodePass, choices: { fixes: Set<number>; gaps: Set<number>; retitle: boolean }): StoryWall {
+export function applyEpisodeBuild(wall: StoryWall, containerId: string, build: EpisodeBuild, runtime: Runtime,
+  choices: { merge: boolean; fixes: Set<number>; gaps: Set<number>; retitle: boolean; moveUnused: boolean }): StoryWall {
   let next = wall;
-  pass.contradictions.forEach((item, i) => {
-    if (!choices.fixes.has(i) || !item.fix) return;
-    const card = next.cards.find((c) => c.id === item.fix!.card);
-    if (card) next = updateCard(next, card.id, { description: item.fix.text, aiEdit: { original: card.aiEdit?.original ?? card.description, reason: item.problem } });
-  });
+  build.contradictions.forEach((item, i) => { if (choices.fixes.has(i)) next = applyFix(next, item); });
   const arrangement = next.arrangements.find((a) => a.id === next.activeArrangementId)!;
   const old = arrangement.placements.filter((p) => p.containerId === containerId);
   const byId = new Map(next.cards.map((card) => [card.id, card]));
-  // Each kept sticky note stays just before the scene card that followed it (or at the end).
-  const anchored = new Map<string | null, string[]>();
-  old.forEach((p, i) => {
-    const card = byId.get(p.cardId);
-    if (!card || !isNote(card) || isGapNote(card)) return;
-    const after = old.slice(i + 1).find((q) => { const c = byId.get(q.cardId); return c && !isNote(c); })?.cardId ?? null;
-    anchored.set(after, [...(anchored.get(after) ?? []), p.cardId]);
-  });
-  const removed = old.filter((p) => { const c = byId.get(p.cardId); return c && isGapNote(c); }).map((p) => p.cardId);
-  const sequence = [...pass.cards.flatMap((id) => [...(anchored.get(id) ?? []), id]), ...(anchored.get(null) ?? [])];
-  const scenes = new Map(old.map((p) => [p.cardId, p.scene]));
-  next = { ...next, cards: next.cards.filter((c) => !removed.includes(c.id)), arrangements: next.arrangements.map((a) => {
-    if (a.id !== arrangement.id) return a;
-    const others = a.placements.filter((p) => p.containerId !== containerId);
-    const start = a.placements.findIndex((p) => p.containerId === containerId);
-    const mine = sequence.map((cardId) => ({ cardId, containerId, ...(scenes.get(cardId) ? { scene: scenes.get(cardId) } : {}) }));
-    const at = start < 0 ? others.length : a.placements.slice(0, start).filter((p) => p.containerId !== containerId).length;
-    return { ...a, placements: [...others.slice(0, at), ...mine, ...others.slice(at)] };
-  }) };
-  pass.gaps.forEach((gap, i) => {
-    if (!choices.gaps.has(i)) return;
-    const first = cardsIn(next, containerId)[0]?.id;
-    next = addNote(next, `GAP: ${gap.note}`, gap.after ? { after: gap.after } : first ? { before: first } : { containerId }, NOTE_COLOURS[1]).wall;
-  });
-  if (choices.retitle) next = { ...next, containers: next.containers.map((c) => c.id === containerId ? { ...c, ...(pass.title ? { title: pass.title } : {}), ...(pass.summary ? { summary: pass.summary } : {}) } : c) };
+  // Each kept sticky note goes back just before the scene card that followed it (or at the end).
+  const keptNotes = old.map((p, i) => ({ p, i })).filter(({ p }) => { const c = byId.get(p.cardId); return c && isNote(c) && !isGapNote(c); })
+    .map(({ p, i }) => ({ id: p.cardId, before: old.slice(i + 1).find((q) => { const c = byId.get(q.cardId); return c && !isNote(c); })?.cardId ?? null }));
+  const gapNotes = old.filter((p) => { const c = byId.get(p.cardId); return c && isGapNote(c); }).map((p) => p.cardId);
+  // Empty the episode in this arrangement, then place it again beat by beat.
+  next = { ...next, cards: next.cards.filter((c) => !gapNotes.includes(c.id)),
+    arrangements: next.arrangements.map((a) => a.id === arrangement.id ? { ...a, placements: a.placements.filter((p) => p.containerId !== containerId) } : a) };
+  next = placeEpisode(next, containerId, build, BEATS[runtime], choices.merge, (i) => choices.gaps.has(i));
+  if (!choices.moveUnused) for (const id of build.unused) next = placeCard(next, id, containerId);
+  for (const note of keptNotes) {
+    const there = note.before && cardsIn(next, containerId).some((c) => c.id === note.before);
+    next = placeCard(next, note.id, containerId, there ? note.before : null);
+  }
+  if (choices.retitle) next = { ...next, containers: next.containers.map((c) => c.id === containerId ? { ...c, ...(build.title ? { title: build.title } : {}), ...(build.summary ? { summary: build.summary } : {}) } : c) };
   return next;
 }
 
