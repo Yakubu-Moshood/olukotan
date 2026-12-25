@@ -4,7 +4,7 @@ import { printNode } from "../lib/print-node";
 import type { SceneRow } from "../lib/scene-index";
 import { linkCardsToCharacter, unlinkedCardsFor,
   addArrangement, addCard, addCharacter, addContainer, addNote, activeArrangement, breakdownMarkdown, cardsFromScript, cardsIn, chronologyFor, cleanPrefix, combineCards, compareArrangements, createWall, deleteArrangement, deleteCard, demoWall, FORMATS, isNote, NOTE_COLOURS, notesFromBeats, renameArrangement, switchArrangement,
-  bestSplit, fromPrototype, importEntries, moveInChronology, placeCard, splitEntries, SPLIT_LABELS, type SplitMode, placementOf, presentationOrder, pushHistory, redoWall, removeContainer, renameContainer, STATUSES,
+  bestSplit, fromPrototype, importEntries, moveInChronology, placeCard, splitEntries, SPLIT_LABELS, type SplitMode, placementOf, presentationOrder, pushHistory, redoWall, removeContainer, renameContainer, containersFor, containerKindName, containerLabel, setContainerTitle, STATUSES,
   undoWall, updateCard, updateCharacter, validateWall, type ImportEntry, type WallHistory, sectionsOf,
   clearScenes, hasScenes, numberScenes, sceneLabel, sceneOf, setScene,
   placedCounts, resetAll, resetContainer,
@@ -28,7 +28,7 @@ type Dialog =
   | { kind: "combine"; card: StoryWallCard }
   | { kind: "breakdown" }
   | { kind: "delete"; card: StoryWallCard }
-  | { kind: "container"; id?: string; name: string }
+  | { kind: "container"; id?: string; name: string; title: string }
   | { kind: "restore"; wall: StoryWall; filename: string }
   | { kind: "arrangement"; mode: "new" | "duplicate" | "rename"; name: string }
   | { kind: "compare" }
@@ -136,7 +136,7 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     ? oneList ? [{ id: ONE_LIST, name: `${character.name} · whole story`, kind: "one-list", cards: chronologyFor(wall, character.id).filter(matches) }]
       : character.movements.map((name) => ({ id: name, name, kind: "movement", cards: chronologyFor(wall, character.id, name).filter(matches) }))
     : [{ id: null, name: "Unassigned", kind: "unassigned", cards: cardsIn(wall, null).filter(matches) },
-      ...(unassignedOnly ? [] : wall.containers.map((item) => ({ id: item.id, name: item.name, kind: item.kind, cards: cardsIn(wall, item.id).filter(matches) })))];
+      ...(unassignedOnly ? [] : containersFor(wall).map((item) => ({ id: item.id, name: containerLabel(item), kind: item.kind, cards: cardsIn(wall, item.id).filter(matches) })))];
 
   const drop = (event: DragEvent, columnId: string | null, beforeId: string | null) => {
     event.preventDefault(); event.stopPropagation();
@@ -343,14 +343,14 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
             {wall.cards.some((item) => item.beatId) && <label className="sw-switch" title="Show the Structure story beat each card is tagged with"><input type="checkbox" role="switch" checked={showBeats} onChange={toggleBeats}/><span aria-hidden="true"/>Story beats</label>}
             {hasScenes(wall) && <label className="sw-switch" title="Show each scene's story breakdown reference (JOCHEBED-01) beside its scene number"><input type="checkbox" role="switch" checked={showRefs} onChange={toggleRefs}/><span aria-hidden="true"/>Story numbers</label>}
           </div>}</div>
-          {view === "wall" && editable && <button className="secondary" onClick={() => setDialog({ kind: "container", name: `${wall.containers[0]?.kind === "act" ? "Act" : "Episode"} ${wall.containers.length + 1}` })}><Plus size={14}/> Add {wall.containers[0]?.kind === "act" ? "act" : "episode"}</button>}
+          {view === "wall" && editable && <button className="secondary" onClick={() => setDialog({ kind: "container", name: `${containerKindName(wall)} ${containersFor(wall).length + 1}`, title: "" })}><Plus size={14}/> Add {containerKindName(wall).toLowerCase()}</button>}
         </div>
         <div className="sw-board" ref={board} onDragOver={(event) => { if (dragging) autoScroll(event); }} role="list" aria-label={view === "character" ? "Character chronology" : "Story wall"} style={{ ["--zoom" as string]: zoom / 100 }}>
           {columns.map((column) => { const sizeKey = `${view}:${column.id ?? "unassigned"}`; const size = sizes[sizeKey] ?? "full"; const isEpisode = view === "wall" && Boolean(column.id); const numbered = isEpisode && hasScenes(wall, column.id!); return <section key={column.id ?? "unassigned"} className={`sw-column size-${size} ${column.kind === "unassigned" || column.kind === "one-list" ? "unassigned" : ""} ${over === `z:${column.id}` ? "drop-into" : ""}`}
             aria-label={column.name} onDragOver={allow(`z:${column.id}`)} onDrop={(event) => drop(event, column.id, null)}>
             <div className="sw-column-head"><h4>{column.name}</h4><span>{column.cards.length}</span>
               {view === "wall" && column.id && editable && <span className="sw-column-tools">
-                <button className="sw-mini" aria-label={`Rename ${column.name}`} onClick={() => setDialog({ kind: "container", id: column.id!, name: column.name })}>Rename</button>
+                <button className="sw-mini" aria-label={`Rename ${column.name}`} onClick={() => { const item = wall.containers.find((c) => c.id === column.id); setDialog({ kind: "container", id: column.id!, name: item?.name ?? column.name, title: item?.title ?? "" }); }}>Rename</button>
                 <button className="icon-button" aria-label={`Remove ${column.name}`} title="Remove (its cards go back to Unassigned)" onClick={() => commit(removeContainer(wall, column.id!))}><X size={13}/></button>
               </span>}
               <span className="sw-column-menu">
@@ -379,8 +379,8 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
             const target = event.target.value; if (!target) return;
             const ids = pickedInOrder(); const containerId = target === "unassigned" ? null : target;
             commit(placeCards(wall, ids, containerId)); setPicked([]);
-            onNotice(`${ids.length} ${ids.length === 1 ? "card" : "cards"} moved to ${containerId ? wall.containers.find((item) => item.id === containerId)?.name : "Unassigned"}.`);
-          }}><option value="">Choose…</option><option value="unassigned">Unassigned</option>{wall.containers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+            onNotice(`${ids.length} ${ids.length === 1 ? "card" : "cards"} moved to ${containerId ? containersFor(wall).find((item) => item.id === containerId)?.name : "Unassigned"}.`);
+          }}><option value="">Choose…</option><option value="unassigned">Unassigned</option>{containersFor(wall).map((item) => <option key={item.id} value={item.id}>{containerLabel(item)}</option>)}</select></label>}
           {wall.characters.length > 0 && <label>Set character<select value="" onChange={(event) => {
             const target = event.target.value; if (!target) return;
             const who = wall.characters.find((item) => item.id === target)!;
@@ -413,15 +413,15 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
     {dialog?.kind === "delete" && <Modal title={isNote(dialog.card) ? "Delete sticky note?" : `Delete ${dialog.card.ref}?`} onClose={() => setDialog(null)} width={420}
       footer={<><button className="secondary" onClick={() => setDialog(null)}>Cancel</button><button className="primary danger" onClick={() => { commit(deleteCard(wall, dialog.card.id)); setSelected(null); setDialog(null); }}>Delete card</button></>}>
       <p>“{isNote(dialog.card) ? dialog.card.description.split("\n")[0] || "Empty note" : dialog.card.shortTitle}” will be removed from the wall. You can bring it back with Undo while this project is open.</p></Modal>}
-    {dialog?.kind === "container" && <ContainerDialog name={dialog.name} isNew={!dialog.id} onClose={() => setDialog(null)}
-      onSave={(name) => { commit(dialog.id ? renameContainer(wall, dialog.id, name) : addContainer(wall, name)); setDialog(null); }}/>}
+    {dialog?.kind === "container" && <ContainerDialog name={dialog.name} episodeTitle={dialog.title} isNew={!dialog.id} onClose={() => setDialog(null)}
+      onSave={(name, title) => { commit(dialog.id ? setContainerTitle(renameContainer(wall, dialog.id, name), dialog.id, title) : addContainer(wall, name, title)); setDialog(null); }}/>}
     {dialog?.kind === "restore" && <Modal title="Restore Story Wall backup" onClose={() => setDialog(null)} width={480}
       footer={<><button className="secondary" onClick={() => setDialog(null)}>Cancel</button><button className="primary" onClick={() => { commit(dialog.wall); setDialog(null); onNotice("Backup restored. Undo brings back the wall you had."); }}>Replace this wall</button></>}>
       <p><b>{dialog.filename}</b> has {dialog.wall.cards.length} cards, {dialog.wall.characters.length} characters and {dialog.wall.containers.length} episodes or acts.</p>
       <p>It will replace this project's current wall ({wall.cards.length} cards). Undo brings the current wall back while the project is open.</p></Modal>}
     {dialog?.kind === "arrangement" && <ContainerDialog name={dialog.name} isNew={dialog.mode !== "rename"} title={dialog.mode === "rename" ? "Rename arrangement" : dialog.mode === "duplicate" ? "Duplicate arrangement" : "New empty arrangement"} onClose={() => setDialog(null)}
       onSave={(name) => { commit(dialog.mode === "rename" ? renameArrangement(wall, arrangement.id, name) : addArrangement(wall, name, dialog.mode === "duplicate")); setDialog(null); }}/>}
-    {episodeView && wall.containers.some((item) => item.id === episodeView) && <EpisodeView wall={wall} containerId={episodeView} editable={editable} showRefs={showRefs}
+    {episodeView && containersFor(wall).some((item) => item.id === episodeView) && <EpisodeView wall={wall} containerId={episodeView} editable={editable} showRefs={showRefs}
       onCommit={commit} onClose={() => setEpisodeView(null)} onSwitch={setEpisodeView} renderText={(text) => <FormattedText text={text}/>}
       onOpenCard={(id) => { setEpisodeView(null); setSelected(id); }}/>}
     {dialog?.kind === "delete-many" && (() => {
@@ -503,7 +503,7 @@ function CardDetails({ wall, card, rows, structure, editable, onClose, onCommit,
       </div>
       <div className="sw-two">
         <label>Status<select value={card.status} disabled={!editable} onChange={(event) => onCommit(updateCard(wall, card.id, { status: event.target.value as StoryCardStatus }))}>{STATUSES.map((item) => <option key={item}>{item}</option>)}</select></label>
-        <label>{wall.containers[0]?.kind === "act" ? "Act" : "Episode"}<select value={placement?.containerId ?? ""} disabled={!editable} onChange={(event) => onCommit(placeCard(wall, card.id, event.target.value || null))}><option value="">Unassigned</option>{wall.containers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>{containerKindName(wall)}<select value={placement?.containerId ?? ""} disabled={!editable} onChange={(event) => onCommit(placeCard(wall, card.id, event.target.value || null))}><option value="">Unassigned</option>{containersFor(wall).map((item) => <option key={item.id} value={item.id}>{containerLabel(item)}</option>)}</select></label>
       </div>
       {beatChoices(structure).length > 0 && <label>Story beat <small className="sw-format-hint">optional · from Structure</small><select value={card.beatId ?? ""} disabled={!editable} onChange={(event) => onCommit(updateCard(wall, card.id, { beatId: event.target.value || undefined }))}>
         <option value="">None</option>{beatChoices(structure).map((group) => <optgroup key={group.label} label={group.label}>{group.beats.map((beat) => <option key={beat.id} value={beat.id}>{beat.title}</option>)}</optgroup>)}
@@ -537,13 +537,13 @@ function NoteDetails({ wall, card, editable, onClose, onCommit, onDelete }: { wa
   const placement = placementOf(wall, card.id);
   const siblings = placement ? cardsIn(wall, placement.containerId) : [];
   const at = siblings.findIndex((item) => item.id === card.id);
-  const kindName = wall.containers[0]?.kind === "act" ? "Act" : "Episode";
+  const kindName = containerKindName(wall);
   return <aside className="sw-detail" aria-label="Sticky note">
     <div className="sw-detail-head"><div><span className="sw-eyebrow">STICKY NOTE</span><h3>{placement ? `In ${wall.containers.find((item) => item.id === placement.containerId)?.name}` : "Unassigned"}</h3></div><button className="icon-button" aria-label="Close sticky note" onClick={onClose}><X size={17}/></button></div>
     <form className="sw-form" onSubmit={(event) => event.preventDefault()}>
       <label>Note<RichTextArea label="Note" autoFocus={!card.description} rows={7} value={text} disabled={!editable} placeholder="Anything: a reminder, a cliffhanger, a beat, an ad break…" onChange={setText} onBlur={() => { if (text !== card.description) onCommit(updateCard(wall, card.id, { description: text })); }}/></label>
       <div className="sw-colours" role="radiogroup" aria-label="Note colour">{NOTE_COLOURS.map((colour) => <button key={colour} type="button" role="radio" aria-checked={card.colour === colour} aria-label={`Colour ${colour}`} disabled={!editable} style={{ background: colour }} className={card.colour === colour ? "active" : ""} onClick={() => onCommit(updateCard(wall, card.id, { colour }))}/>)}</div>
-      <label>{kindName}<select value={placement?.containerId ?? ""} disabled={!editable} onChange={(event) => onCommit(placeCard(wall, card.id, event.target.value || null))}><option value="">Unassigned</option>{wall.containers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>{kindName}<select value={placement?.containerId ?? ""} disabled={!editable} onChange={(event) => onCommit(placeCard(wall, card.id, event.target.value || null))}><option value="">Unassigned</option>{containersFor(wall).map((item) => <option key={item.id} value={item.id}>{containerLabel(item)}</option>)}</select></label>
       {placement && editable && <div className="sw-order"><span>Position: {at + 1} of {siblings.length}</span>
         <button type="button" className="icon-button" aria-label="Move earlier" disabled={at <= 0} onClick={() => onCommit(placeCard(wall, card.id, placement.containerId, siblings[at - 1].id))}><ArrowUp size={14}/></button>
         <button type="button" className="icon-button" aria-label="Move later" disabled={at >= siblings.length - 1} onClick={() => onCommit(placeCard(wall, card.id, placement.containerId, siblings[at + 2]?.id ?? null))}><ArrowDown size={14}/></button>
@@ -611,7 +611,7 @@ function CharacterStoryDialog({ character, aiSettings, onAiSettings, onClose, on
 function ResetAllDialog({ wall, onClose, onReset }: { wall: StoryWall; onClose(): void; onReset(keepCopy: boolean): void }) {
   const [keepCopy, setKeepCopy] = useState(true);
   const { cards, notes, containers } = placedCounts(wall);
-  const kind = wall.containers[0]?.kind === "act" ? "act" : "episode";
+  const kind = (containerKindName(wall) === "Act" ? "act" : "episode");
   return <Modal title="Reset all episodes?" eyebrow={activeArrangement(wall).name} onClose={onClose} width={520}
     footer={<><button className="secondary" onClick={onClose}>Cancel</button><span style={{ flex: 1 }}/><button className="primary" onClick={() => onReset(keepCopy)}><RotateCcw size={15}/> Reset all</button></>}>
     <p>This moves <b>{cards} {cards === 1 ? "card" : "cards"}</b>{notes ? <> and <b>{notes} sticky {notes === 1 ? "note" : "notes"}</b></> : null} from <b>{containers} {containers === 1 ? kind : `${kind}s`}</b> back to Unassigned. The {kind}s stay, empty, and scene numbers in this arrangement are cleared. The cards themselves, their text and the character timelines don't change.</p>
@@ -706,11 +706,14 @@ function CombineDialog({ wall, card, onClose, onConfirm }: { wall: StoryWall; ca
   </Modal>;
 }
 
-function ContainerDialog({ name: initial, isNew, title, onClose, onSave }: { name: string; isNew: boolean; title?: string; onClose(): void; onSave(name: string): void }) {
+function ContainerDialog({ name: initial, episodeTitle, isNew, title, onClose, onSave }: { name: string; episodeTitle?: string; isNew: boolean; title?: string; onClose(): void; onSave(name: string, title: string): void }) {
   const [name, setName] = useState(initial);
+  const [epTitle, setEpTitle] = useState(episodeTitle ?? "");
+  const withTitle = episodeTitle !== undefined;
   return <Modal title={title ?? (isNew ? "Add episode or act" : "Rename")} eyebrow="Story Wall" onClose={onClose} width={400}
-    footer={<><button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!name.trim()} onClick={() => onSave(name.trim())}>{isNew ? "Add" : "Rename"}</button></>}>
-    <form onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSave(name.trim()); }}><Field label="Name"><input autoFocus value={name} onChange={(event) => setName(event.target.value)}/></Field></form>
+    footer={<><button className="secondary" onClick={onClose}>Cancel</button><button className="primary" disabled={!name.trim()} onClick={() => onSave(name.trim(), epTitle.trim())}>{isNew ? "Add" : "Save"}</button></>}>
+    <form onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSave(name.trim(), epTitle.trim()); }}><Field label="Name"><input autoFocus value={name} onChange={(event) => setName(event.target.value)}/></Field>
+      {withTitle && <Field label="Title (optional)"><input value={epTitle} placeholder="e.g. The Debt" onChange={(event) => setEpTitle(event.target.value)}/></Field>}<button type="submit" hidden/></form>
   </Modal>;
 }
 
