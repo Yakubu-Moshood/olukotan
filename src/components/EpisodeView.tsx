@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { ChevronLeft, ChevronRight, Printer, X } from "lucide-react";
-import { cardsIn, isNote, placeCard, sceneOf, swapCards } from "../lib/story-wall";
+import { cardsIn, containerLabel, containersFor, isNote, placeCard, sceneOf, setContainerTitle, swapCards } from "../lib/story-wall";
 import { printNode } from "../lib/print-node";
 import type { StoryWall, StoryWallCard } from "../types";
 
@@ -17,8 +17,12 @@ export function EpisodeView({ wall, containerId, editable, showRefs, onCommit, o
   onCommit(wall: StoryWall): void; onClose(): void; onOpenCard(cardId: string): void; onSwitch(containerId: string): void;
   renderText(text: string): React.ReactNode;
 }) {
-  const container = wall.containers.find((item) => item.id === containerId);
-  const index = wall.containers.findIndex((item) => item.id === containerId);
+  const list = containersFor(wall);
+  const container = list.find((item) => item.id === containerId);
+  const index = list.findIndex((item) => item.id === containerId);
+  const [titleDraft, setTitleDraft] = useState(container?.title ?? "");
+  useEffect(() => { setTitleDraft(container?.title ?? ""); }, [containerId, container?.title]);
+  const saveTitle = () => { if (container && titleDraft.trim() !== (container.title ?? "")) onCommit(setContainerTitle(wall, container.id, titleDraft)); };
   const cards = cardsIn(wall, containerId);
   const [perRow, setPerRow] = useState(() => { try { const n = Number(localStorage.getItem("olukotan-storywall-per-row")); return n >= 3 && n <= 6 ? n : 5; } catch { return 5; } });
   const choosePerRow = (n: number) => { setPerRow(n); try { localStorage.setItem("olukotan-storywall-per-row", String(n)); } catch { /* this session only */ } };
@@ -44,11 +48,11 @@ export function EpisodeView({ wall, containerId, editable, showRefs, onCommit, o
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
-      if (event.altKey && event.key === "ArrowRight" && wall.containers[index + 1]) onSwitch(wall.containers[index + 1].id);
-      if (event.altKey && event.key === "ArrowLeft" && wall.containers[index - 1]) onSwitch(wall.containers[index - 1].id);
+      if (event.altKey && event.key === "ArrowRight" && list[index + 1]) onSwitch(list[index + 1].id);
+      if (event.altKey && event.key === "ArrowLeft" && list[index - 1]) onSwitch(list[index - 1].id);
     };
     document.addEventListener("keydown", key); return () => document.removeEventListener("keydown", key);
-  }, [index, onClose, onSwitch, wall.containers]);
+  }, [index, onClose, onSwitch, list]);
 
   if (!container) return null;
   /** Left edge: before the card; right edge: after it; the middle swaps the two cards. */
@@ -65,19 +69,19 @@ export function EpisodeView({ wall, containerId, editable, showRefs, onCommit, o
   };
   let sceneCount = 0;
 
-  return <div className="ep-view" role="dialog" aria-modal="true" aria-label={`${container.name} on its own`}>
+  return <div className="ep-view" role="dialog" aria-modal="true" aria-label={`${containerLabel(container)} on its own`}>
     <header className="ep-top">
-      <button className="icon-button" aria-label="Previous episode" title="Previous (Alt+←)" disabled={index <= 0} onClick={() => onSwitch(wall.containers[index - 1].id)}><ChevronLeft size={18}/></button>
-      <div className="ep-title"><h2>{container.name}</h2><span>{cards.filter((item) => !isNote(item)).length} scenes{cards.some(isNote) ? ` · ${cards.filter(isNote).length} sticky notes` : ""}{editable ? " · drag to reorder · double-click to edit" : " · double-click to open"}</span></div>
-      <button className="icon-button" aria-label="Next episode" title="Next (Alt+→)" disabled={index >= wall.containers.length - 1} onClick={() => onSwitch(wall.containers[index + 1].id)}><ChevronRight size={18}/></button>
+      <button className="icon-button" aria-label="Previous episode" title="Previous (Alt+←)" disabled={index <= 0} onClick={() => onSwitch(list[index - 1].id)}><ChevronLeft size={18}/></button>
+      <div className="ep-title"><h2>{container.name}{editable ? <input className="ep-title-input" aria-label={`${container.name} title`} placeholder="Add a title" value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} onBlur={saveTitle} onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur(); if (event.key === "Escape") { event.stopPropagation(); setTitleDraft(container.title ?? ""); } }}/> : container.title ? <> · {container.title}</> : null}</h2><span>{cards.filter((item) => !isNote(item)).length} scenes{cards.some(isNote) ? ` · ${cards.filter(isNote).length} sticky notes` : ""}{editable ? " · drag to reorder · double-click to edit" : " · double-click to open"}</span></div>
+      <button className="icon-button" aria-label="Next episode" title="Next (Alt+→)" disabled={index >= list.length - 1} onClick={() => onSwitch(list[index + 1].id)}><ChevronRight size={18}/></button>
       <span className="ep-spacer"/>
       <label className="ep-per-row">Cards per row<select value={perRow} onChange={(event) => choosePerRow(Number(event.target.value))}>{[3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
       <button className="secondary" onClick={() => grid.current && printNode(grid.current, "A4 landscape")}><Printer size={15}/> Print</button>
       <button className="icon-button" aria-label="Close episode view" title="Close (Esc)" onClick={onClose}><X size={19}/></button>
     </header>
     <div className="ep-scroll">
-      <div ref={grid} className="ep-grid" style={{ ["--per-row" as string]: perRow }} data-title={container.name}>
-        <h2 className="ep-print-title">{container.name}</h2>
+      <div ref={grid} className="ep-grid" style={{ ["--per-row" as string]: perRow }} data-title={containerLabel(container)}>
+        <h2 className="ep-print-title">{containerLabel(container)}</h2>
         {cards.length ? cards.map((card) => {
           const scene = isNote(card) ? undefined : sceneOf(wall, card.id);
           const owner = wall.characters.find((item) => item.id === card.ownerId);

@@ -1,7 +1,7 @@
 import { castOrder, displayName } from "./profolio";
 import { plainText } from "./story-idea";
 import { outlines } from "./structure";
-import { cardsIn } from "./story-wall";
+import { cardsIn, containerLabel, containersFor } from "./story-wall";
 import { zip } from "./exporters";
 import type { PitchBible, PitchComp, PitchPack, ProfolioCharacter, ProjectData } from "../types";
 
@@ -31,7 +31,7 @@ export const gather = {
   genre: (data: ProjectData) => data.idea?.genre.trim() || "",
   formatLength: (data: ProjectData) => {
     const wall = data.storyWall; if (!wall) return "";
-    const episodes = wall.containers.filter((item) => item.kind === "episode").length;
+    const episodes = containersFor(wall).filter((item) => item.kind === "episode").length;
     return [wall.format, episodes ? `${episodes} episodes` : "", wall.runtimeTarget].filter(Boolean).join(", ");
   },
   synopsis: (data: ProjectData) => plainText(data.idea?.synopsis ?? "").trim(),
@@ -70,10 +70,10 @@ export function treatmentFromStructure(data: ProjectData): string {
 export function treatmentFromWall(data: ProjectData): string {
   const wall = data.storyWall; if (!wall) return "";
   const lines: string[] = [];
-  for (const container of wall.containers) {
+  for (const container of containersFor(wall)) {
     const cards = cardsIn(wall, container.id).filter((card) => card.kind !== "note");
     if (!cards.length) continue;
-    lines.push(`# ${container.name}`);
+    lines.push(`# ${containerLabel(container)}`);
     for (const card of cards) lines.push(plainText(card.description).trim() || card.shortTitle);
   }
   return lines.join("\n\n");
@@ -260,7 +260,7 @@ export const newImageId = () => uid("img");
 // ——— Series / story bible ———
 
 export function isSeriesProject(data: ProjectData): boolean {
-  return data.structure?.mode === "series" || Boolean(data.storyWall?.containers.some((item) => item.kind === "episode"));
+  return data.structure?.mode === "series" || Boolean(data.storyWall && containersFor(data.storyWall).some((item) => item.kind === "episode"));
 }
 export function emptyBible(): PitchBible { return { storyEngine: "", tone: "", themes: "", futureSeasons: "", seasonArc: "", episodes: [], skip: [] }; }
 
@@ -276,7 +276,7 @@ export function episodesFromStages(data: ProjectData): { id: string; label: stri
     return structure.episodes.map((episode) => ({ id: episode.id, label: episode.label, text: episode.outline.beats.map((beat) => beat.text.trim()).filter(Boolean).join(" ") }));
   }
   const wall = data.storyWall;
-  if (wall) return wall.containers.filter((item) => item.kind === "episode").map((container) => ({ id: container.id, label: container.name,
+  if (wall) return containersFor(wall).filter((item) => item.kind === "episode").map((container) => ({ id: container.id, label: containerLabel(container),
     text: cardsIn(wall, container.id).filter((card) => card.kind !== "note").map((card) => card.shortTitle.trim() || plainText(card.description).trim()).filter(Boolean).join(". ") }));
   return [];
 }

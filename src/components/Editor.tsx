@@ -50,6 +50,7 @@ import { ProfolioView } from "./ProfolioView";
 import { StoryIdeaView } from "./StoryIdeaView";
 import { StructureView } from "./StructureView";
 import { PitchView } from "./PitchView";
+import { isSeriesProject } from "../lib/pitch";
 import { WorldView } from "./WorldView";
 import { ReviewView } from "./ReviewView";
 import { headingSuggestions } from "../lib/world";
@@ -1174,7 +1175,7 @@ export function Editor(props: EditorProps) {
             setView("profolio");
           }}/>}
         {view === "world" && <WorldView world={projectData.world} elements={document.elements} wall={projectData.storyWall} genre={projectData.idea?.genre ?? ""}
-          isSeries={projectData.structure?.mode === "series" || Boolean(projectData.storyWall?.containers.some((item) => item.kind === "episode"))} readOnly={project.readOnly}
+          isSeries={isSeriesProject(projectData)} readOnly={project.readOnly}
           onChange={(world) => commitData({ ...projectData, world }, false)} onJump={(index) => { setView("script"); focusElement(index); }} onOpenWall={() => setView("storywall")} onNotice={(text) => setNotice(text, 4000)}/>}
         {view === "review" && <ReviewView data={projectData} rows={sceneIndex(document, projectData, layout)} elements={document.elements} pages={layout.pages.length} readOnly={project.readOnly}
           aiSettings={aiSettings} onAiSettings={() => setDialog("aiSettings")} onChange={(review) => commitData({ ...projectData, review }, false)}

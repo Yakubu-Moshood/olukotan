@@ -52,6 +52,12 @@ the screen is `src/components/StoryWallView.tsx`. The original standalone protot
 - **Alternative arrangements**: switch, Duplicate (copy the current order to try a variation), New (empty), Rename,
   Delete (never the last), and Compare two arrangements side by side with moved cards highlighted. Cards are
   shared by all arrangements; only placements differ.
+- **Episode titles and episodes per arrangement:** Rename (or Add episode) has an optional Title, shown as
+  "Episode 1 · The Debt" on the wall, in Move to and the card's episode list, in the episode view (where the title is
+  edited in place) and in the Pitch Pack treatment. Episodes can also belong to one arrangement (`arrangementId`): an
+  arrangement with episodes of its own (e.g. a rough cut with a different episode count) shows only those; every other
+  arrangement shows the shared episodes, exactly as before. Duplicating such an arrangement copies its episodes;
+  deleting it removes them. Shared episodes are never touched. Scene numbers count within each set (EP-01 again).
 - The Project wall / Character story switch slides; with no characters yet, Character story asks for one.
 - Search, movement/status filters, Unassigned-only, zoom, print cards, warm wall look on device fonts (works
   offline in the desktop app), keyboard/phone placement via the card's Episode list and Move earlier/later.

@@ -161,8 +161,40 @@ export function placeCard(wall: StoryWall, cardId: string, containerId: string |
   });
 }
 
-export function addContainer(wall: StoryWall, name: string): StoryWall {
-  return { ...wall, containers: [...wall.containers, { id: storyId("ctr"), name: name.trim(), kind: containerKind(wall.format) }] };
+// ── Episodes per arrangement ──────────────────────────────────────────────────────────────────
+
+/** Episodes an arrangement has of its own (none for the original wall). */
+export const ownContainers = (wall: StoryWall, arrangementId: string) => wall.containers.filter((item) => item.arrangementId === arrangementId);
+/** The shared episodes: the wall's original episodes, used by every arrangement without its own. */
+export const sharedContainers = (wall: StoryWall) => wall.containers.filter((item) => !item.arrangementId);
+/** The episodes shown for an arrangement (the current one by default): its own if it has any, otherwise the shared ones. */
+export function containersFor(wall: StoryWall, arrangementId = wall.activeArrangementId): StoryWallContainer[] {
+  const own = ownContainers(wall, arrangementId);
+  return own.length ? own : sharedContainers(wall);
+}
+/** Kind name for the wall's episodes ("Act" for films laid out in acts). */
+export const containerKindName = (wall: StoryWall) => (containersFor(wall)[0]?.kind ?? containerKind(wall.format)) === "act" ? "Act" : "Episode";
+
+/** Adds an episode (or act) to the current arrangement: its own if it already has its own episodes, shared otherwise. */
+export function addContainer(wall: StoryWall, name: string, title?: string): StoryWall {
+  const own = ownContainers(wall, wall.activeArrangementId).length > 0;
+  return { ...wall, containers: [...wall.containers, { id: storyId("ctr"), name: name.trim(), kind: containerKind(wall.format), ...(title?.trim() ? { title: title.trim() } : {}), ...(own ? { arrangementId: wall.activeArrangementId } : {}) }] };
+}
+export const setContainerTitle = (wall: StoryWall, id: string, title: string): StoryWall => ({ ...wall, containers: wall.containers.map((item) => item.id === id ? { ...item, title: title.trim() || undefined } : item) });
+/** "Episode 1 · The Debt", or just the name. */
+export const containerLabel = (container: StoryWallContainer) => container.title ? `${container.name} · ${container.title}` : container.name;
+/**
+ * A new arrangement with episodes of its own (for an AI rough cut, or trying a different episode count), made active.
+ * The shared episodes and every other arrangement are untouched.
+ */
+export function addArrangementWithEpisodes(wall: StoryWall, name: string, episodes: { name: string; title?: string }[]): { wall: StoryWall; arrangementId: string; containerIds: string[] } {
+  const arrangementId = storyId("arr");
+  const kind = containerKind(wall.format);
+  const containers = episodes.map((episode) => ({ id: storyId("ctr"), name: episode.name.trim(), kind, arrangementId, ...(episode.title?.trim() ? { title: episode.title.trim() } : {}) }));
+  return {
+    wall: { ...wall, containers: [...wall.containers, ...containers], arrangements: [...wall.arrangements, { id: arrangementId, name: name.trim() || "New arrangement", placements: [] }], activeArrangementId: arrangementId },
+    arrangementId, containerIds: containers.map((item) => item.id),
+  };
 }
 export const renameContainer = (wall: StoryWall, id: string, name: string): StoryWall => ({ ...wall, containers: wall.containers.map((item) => item.id === id ? { ...item, name } : item) });
 /** Removes an episode or act; its cards become unassigned (nothing is deleted). */
@@ -313,7 +345,7 @@ export function cardsFromScript(wall: StoryWall, rows: SceneRow[], ownerId = "",
 /** Placed cards in presentation order (container order, then placement order); a shared scene appears once. */
 export function presentationOrder(wall: StoryWall, options: { includeNotes?: boolean } = {}): { card: StoryWallCard; container: StoryWallContainer }[] {
   const seen = new Set<string>(); const out: { card: StoryWallCard; container: StoryWallContainer }[] = [];
-  for (const container of wall.containers) for (const card of cardsIn(wall, container.id)) {
+  for (const container of containersFor(wall)) for (const card of cardsIn(wall, container.id)) {
     if (isNote(card) && !options.includeNotes) continue;
     const key = card.sharedFrom?.length ? [...card.sharedFrom].sort().join("|") : card.id;
     if (seen.has(key)) continue; seen.add(key); out.push({ card, container });
@@ -328,7 +360,9 @@ const two = (n: number) => String(n).padStart(2, "0");
 export function containerCode(wall: StoryWall, containerId: string): string {
   const container = wall.containers.find((item) => item.id === containerId);
   const kind = container?.kind ?? "episode";
-  const n = wall.containers.filter((item) => item.kind === kind).findIndex((item) => item.id === containerId) + 1;
+  // Counted among the episodes of the same set: the arrangement's own, or the shared ones.
+  const set = container?.arrangementId ? ownContainers(wall, container.arrangementId) : sharedContainers(wall);
+  const n = set.filter((item) => item.kind === kind).findIndex((item) => item.id === containerId) + 1;
   return `${kind === "act" ? "ACT" : "EP"}-${two(Math.max(1, n))}`;
 }
 export const sceneLabel = (wall: StoryWall, containerId: string, n: number) => `${containerCode(wall, containerId)} Sc.${two(n)}`;
@@ -424,8 +458,15 @@ export function noteAsBeat(card: StoryWallCard): Beat {
 
 /** A new arrangement, empty or copied from the current one, which becomes the active one. */
 export function addArrangement(wall: StoryWall, name: string, copyCurrent: boolean): StoryWall {
-  const arrangement: StoryWallArrangement = { id: storyId("arr"), name: name.trim() || "New arrangement", placements: copyCurrent ? activeArrangement(wall).placements.map((item) => ({ ...item })) : [] };
-  return { ...wall, arrangements: [...wall.arrangements, arrangement], activeArrangementId: arrangement.id };
+  const current = activeArrangement(wall);
+  const own = ownContainers(wall, current.id);
+  const arrangement: StoryWallArrangement = { id: storyId("arr"), name: name.trim() || "New arrangement", placements: copyCurrent ? current.placements.map((item) => ({ ...item })) : [] };
+  if (!own.length) return { ...wall, arrangements: [...wall.arrangements, arrangement], activeArrangementId: arrangement.id };
+  // An arrangement with its own episodes is copied with copies of those episodes, so the two can change independently.
+  const remap = new Map(own.map((item) => [item.id, storyId("ctr")]));
+  const copies = own.map((item) => ({ ...item, id: remap.get(item.id)!, arrangementId: arrangement.id }));
+  const placements = arrangement.placements.map((item) => ({ ...item, containerId: remap.get(item.containerId) ?? item.containerId }));
+  return { ...wall, containers: [...wall.containers, ...copies], arrangements: [...wall.arrangements, { ...arrangement, placements }], activeArrangementId: arrangement.id };
 }
 /**
  * Sends every card and sticky note in one episode (or act) back to Unassigned, in the current arrangement only. The episode
@@ -479,16 +520,19 @@ export const renameArrangement = (wall: StoryWall, id: string, name: string): St
 export function deleteArrangement(wall: StoryWall, id: string): StoryWall {
   if (wall.arrangements.length < 2) return wall;
   const arrangements = wall.arrangements.filter((item) => item.id !== id);
-  return { ...wall, arrangements, activeArrangementId: wall.activeArrangementId === id ? arrangements[0].id : wall.activeArrangementId };
+  // Its own episodes go with it; shared episodes stay.
+  return { ...wall, arrangements, containers: wall.containers.filter((item) => item.arrangementId !== id), activeArrangementId: wall.activeArrangementId === id ? arrangements[0].id : wall.activeArrangementId };
 }
 /** Where every scene card sits in two arrangements, for comparing them. */
 export function compareArrangements(wall: StoryWall, leftId: string, rightId: string) {
   const at = (id: string) => { const arrangement = wall.arrangements.find((item) => item.id === id); const map = new Map<string, { containerId: string; index: number }>();
     arrangement?.placements.forEach((p, index) => map.set(p.cardId, { containerId: p.containerId, index })); return map; };
   const left = at(leftId), right = at(rightId);
-  const view = (id: string) => wall.containers.map((container) => ({ container, cards: (wall.arrangements.find((item) => item.id === id)?.placements ?? []).filter((p) => p.containerId === container.id)
+  const view = (id: string) => containersFor(wall, id).map((container) => ({ container, cards: (wall.arrangements.find((item) => item.id === id)?.placements ?? []).filter((p) => p.containerId === container.id)
     .flatMap((p) => wall.cards.find((card) => card.id === p.cardId) ?? []).filter((card) => !isNote(card)) }));
-  const moved = new Set(wall.cards.filter((card) => !isNote(card) && left.get(card.id)?.containerId !== right.get(card.id)?.containerId).map((card) => card.id));
+  // Episodes are compared by position (EP-01, EP-02…), since two arrangements may have different episode sets.
+  const code = (place?: { containerId: string }) => place ? containerCode(wall, place.containerId) : "";
+  const moved = new Set(wall.cards.filter((card) => !isNote(card) && code(left.get(card.id)) !== code(right.get(card.id))).map((card) => card.id));
   return { left: view(leftId), right: view(rightId), moved };
 }
 
@@ -501,8 +545,12 @@ export function validateWall(value: unknown): StoryWall {
   if (!Array.isArray(wall.cards) || !Array.isArray(wall.characters) || !Array.isArray(wall.containers) || !Array.isArray(wall.arrangements) || !wall.arrangements.length) throw new Error("This Story Wall backup is missing its cards, characters, episodes or arrangement.");
   const ids = new Set(wall.cards.map((card) => card.id));
   if (ids.size !== wall.cards.length) throw new Error("This Story Wall backup has two cards with the same id.");
-  if (!wall.arrangements.some((item) => item.id === wall.activeArrangementId)) return { ...wall, activeArrangementId: wall.arrangements[0].id };
-  return wall;
+  // Episodes of an arrangement that no longer exists (e.g. deleted in an older version) are dropped: nothing can show them.
+  const arrangementIds = new Set(wall.arrangements.map((item) => item.id));
+  const containers = wall.containers.filter((item) => !item.arrangementId || arrangementIds.has(item.arrangementId));
+  const checked = containers.length === wall.containers.length ? wall : { ...wall, containers };
+  if (!wall.arrangements.some((item) => item.id === wall.activeArrangementId)) return { ...checked, activeArrangementId: wall.arrangements[0].id };
+  return checked;
 }
 
 /** Reads a backup made by the standalone Story Wall prototype (placement stored on each card) into the integrated model. */
