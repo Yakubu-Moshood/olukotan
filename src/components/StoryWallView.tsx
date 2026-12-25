@@ -22,6 +22,7 @@ import { beatChoices, beatTitle } from "../lib/structure";
 import { RichTextArea } from "./RichTextArea";
 import { EpisodeView } from "./EpisodeView";
 import { EpisodeAiDialog, RoughCutDialog } from "./RoughCutDialog";
+import { mainArrangementId, makeMain } from "../lib/story-wall";
 import { cardFromGap, gapText, isGapNote, restoreOriginal } from "../lib/rough-cut";
 
 type Dialog =
@@ -337,7 +338,9 @@ export function StoryWallView({ wall: saved, rows, sceneText, beats, aiSettings,
               Link {unlinkedCardsFor(wall, character.id).length} {character.prefix}- cards to {character.name}</button>}
             {chronologyFor(wall, character.id).length === 0 && unlinkedCardsFor(wall, character.id).length === 0 && <span className="sw-empty-story">No cards in {character.name}'s story yet. Import their story, or select cards on the Project wall and use <b>Set character</b>.</span>}
             <div className="sw-layout-toggle" role="radiogroup" aria-label="Layout"><button role="radio" aria-checked={oneList} className={oneList ? "on" : ""} onClick={() => { if (!oneList) toggleOneList(); }}>One list</button><button role="radio" aria-checked={!oneList} className={!oneList ? "on" : ""} onClick={() => { if (oneList) toggleOneList(); }}>By movement</button></div></div> : <div className="sw-arrangements">
-            <select aria-label="Arrangement" value={arrangement.id} onChange={(event) => commit(switchArrangement(wall, event.target.value))}>{wall.arrangements.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+            <select aria-label="Arrangement" value={arrangement.id} onChange={(event) => commit(switchArrangement(wall, event.target.value))}>{wall.arrangements.map((item) => <option key={item.id} value={item.id}>{item.name}{item.id === mainArrangementId(wall) ? " (Main)" : ""}</option>)}</select>
+            {arrangement.id === mainArrangementId(wall) ? <span className="sw-main-badge" title="Structure, Pitch Pack and World read this arrangement">Main</span>
+              : editable && <button className="sw-mini sw-make-main" title="Make this the arrangement Structure, Pitch Pack and World read. The current Main is kept as a backup." onClick={() => { const before = wall.arrangements.find((a) => a.id === mainArrangementId(wall))?.name ?? "Main"; commit(makeMain(wall, arrangement.id)); onNotice(`This is now your Main (named "${before}"). The old Main is kept as a backup arrangement; Undo takes it back.`); }}>Make this my Main</button>}
             {editable && <>
               <button className="sw-mini" title="Copy this arrangement to try a different order" onClick={() => setDialog({ kind: "arrangement", mode: "duplicate", name: `${arrangement.name} (alternative)` })}><Copy size={13}/> Duplicate</button>
               <button className="sw-mini" onClick={() => setDialog({ kind: "arrangement", mode: "new", name: `Arrangement ${wall.arrangements.length + 1}` })}>New</button>

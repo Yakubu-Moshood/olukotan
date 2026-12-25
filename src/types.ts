@@ -282,6 +282,11 @@ export interface StoryWall {
   format: string; runtimeTarget?: string; logline?: string;
   characters: StoryWallCharacter[]; containers: StoryWallContainer[]; cards: StoryWallCard[];
   arrangements: StoryWallArrangement[]; activeArrangementId: string;
+  /**
+   * The writer's locked arrangement ("Main"), which Structure, Pitch Pack and World read whatever is open on the wall.
+   * Unset on older walls: then it's the first arrangement using the shared episodes.
+   */
+  mainArrangementId?: string;
   /** Highest reference number used per prefix, so a deleted card's reference is never given to another card. */
   refCounters?: Record<string, number>;
 }

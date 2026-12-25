@@ -45,3 +45,10 @@ The review screen shows the current and suggested order side by side, and nothin
 
 ## Fill a gap
 Click a **GAP** note. Its details panel has **Fill this gap**: choose the character (it starts with the one whose card comes just before the gap) and press **Write this card**. A new scene card takes the note's place, with the gap kept in the card's notes, ready for you to write.
+
+## Main: your locked assemblage
+The rough cut is only a starting point. Your final episodes live in **Main**, which is marked with a green **Main** badge and "(Main)" in the arrangement list. **Structure, Pitch Pack and World always read Main**, whichever arrangement is open on the wall.
+
+There are two ways to get from the rough cut to your final episodes:
+- **Build Main yourself** with the rough cut beside it, using **Compare**.
+- **Polish the rough cut itself.** Cut 7 episodes down to 5, rearrange and fill the gaps, then press **Make this my Main**. Its episodes become Main. The old Main isn't deleted: it's kept as a backup arrangement named "Main arrangement (before 25 Dec)", and Undo takes the switch back.
