@@ -1070,3 +1070,22 @@
 .sw-gap-card>div{display:flex;gap:8px;align-items:center}.sw-gap-card select{flex:1;min-width:0}.sw-gap-card small{color:#8a7f72}
 .sw-main-badge{font:700 10.5px system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;background:#2f6b3a;color:#fff;border-radius:999px;padding:3px 8px}
 .sw-make-main{font-weight:700}
+/* Assemble rough cut, story first */
+.rough-cut .rc-season{display:grid;gap:8px;margin:8px 0 14px}
+.rough-cut .rc-ep{border:1px solid #e4dccf;border-radius:8px;background:#fffdf9;padding:8px 12px}
+.rough-cut .rc-ep>summary{cursor:pointer;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;list-style-position:outside}
+.rough-cut .rc-sum{margin:6px 0 8px;font-size:13.5px;color:#4d453c}
+.rough-cut .rc-beat{display:grid;grid-template-columns:110px 1fr;gap:10px;padding:6px 0;border-top:1px dashed #eee5d8}
+.rough-cut .rc-beat-name{font:700 11px system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#8a6d3b;padding-top:3px}
+.rough-cut .rc-beat-body{display:grid;gap:5px}
+.rough-cut .rc-scene{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px}
+.rough-cut .rc-why{color:#6b6157;font-size:12.5px}
+.rough-cut .rc-gap{display:flex;gap:6px;align-items:flex-start;font-size:13px;background:#fff0f4;border-radius:6px;padding:4px 8px}
+.rough-cut .rc-gap b{color:#b4235a}
+.rough-cut .rc-gapcount{font:600 11.5px system-ui,sans-serif;color:#b4235a;background:#fff0f4;border-radius:999px;padding:1px 7px}
+.rough-cut .rc-warn{color:#a3322a;font-size:12px}
+.rough-cut .rc-outline{display:grid;gap:8px;margin:8px 0 4px}
+.rough-cut .rc-outline label{display:grid;gap:3px;font:600 12px system-ui,sans-serif;color:#6b6157}
+.rough-cut .rc-outline input,.rough-cut .rc-outline textarea{font:400 13.5px/1.4 inherit;font-family:inherit;color:#2b2520;width:100%;box-sizing:border-box}
+.rough-cut .rc-outline .rc-empty textarea{background:#fff0f4;border-color:#f3c6d4}
+.rough-cut button.link{background:none;border:0;padding:0;color:#2c63c9;text-decoration:underline;cursor:pointer;font:inherit;font-size:12.5px}

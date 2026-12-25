@@ -237,6 +237,8 @@ export interface StoryWallContainer {
   title?: string;
   /** Optional one-line summary (e.g. from an AI rough cut). */
   summary?: string;
+  /** Optional outline beats from an AI rough cut (cold open, act turns, climax, cliffhanger…), used to re-assemble it. */
+  beats?: { beat: string; text: string }[];
   /**
    * The arrangement this episode belongs to. Episodes without it are shared (the original wall, as before). An arrangement
    * with episodes of its own (e.g. an AI rough cut) shows only those; the others show the shared ones.

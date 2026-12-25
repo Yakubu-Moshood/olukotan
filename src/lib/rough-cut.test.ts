@@ -1,100 +1,171 @@
 import { describe, expect, it } from "vitest";
-import { activeArrangement, cardsIn, containersFor, demoWall, ownContainers } from "./story-wall";
-import { createRoughCut, parseRoughCut, restoreOriginal, roughCutCards, roughCutRequest, roughCutSystem, storyMaterial, type RoughCutOptions } from "./rough-cut";
+import { activeArrangement, addNote, cardsIn, containersFor, demoWall, isNote } from "./story-wall";
+import {
+  applyEpisodeBuild, BEATS, buildRequest, buildSystem, cardFromGap, createRoughCut, episodeOutline, gapText, isGapNote, mergePlan, outlineRequest, outlineSystem,
+  parseBuild, parseOutline, parseSort, restoreOriginal, roughCutCards, roughCutSize, runtimeOf, sortRequest, storyMaterial, type RoughCutOptions,
+} from "./rough-cut";
 import { defaultProjectData } from "../types";
 
 function setup(extra: Partial<RoughCutOptions> = {}) {
   const wall = demoWall();
-  const options: RoughCutOptions = { episodes: 2, scenesPerEpisode: 3, allowFlashbacks: false, characterIds: wall.characters.map((c) => c.id), sources: ["idea"], ...extra };
+  const options: RoughCutOptions = { episodes: 2, runtime: 30, scenesPerEpisode: null, allowFlashbacks: false, characterIds: wall.characters.map((c) => c.id), sources: ["idea"], ...extra };
   const ref = (r: string) => wall.cards.find((c) => c.ref === r)!;
   return { wall, options, ref };
 }
-// c1 MARA-01, c2 MARA-02, c3 MARA-03, c4 JONAH-01, c5 NIA-01
-const reply = JSON.stringify({
-  shared: [{ cards: ["c2", "c4"], why: "Same argument about the shift." }, { cards: ["c1", "c3"], why: "Same character — not shared." }, { cards: ["c99", "c5"], why: "unknown" }],
-  contradictions: [{ cards: ["c2", "c4"], problem: "Mara says morning, Jonah says night.", fix: { card: "c4", text: "Jonah hears it at dawn." } }, { cards: ["c77"], problem: "" }],
-  gaps: [{ episode: 2, after: "c5", note: "We never see Jonah come back." }, { episode: 9, after: null, note: "bad episode" }],
-  episodes: [
-    { title: "The Shift", summary: "Mara asks too much.", cards: ["c3", "c4", "c1"] },
-    { title: "Market Day", summary: "Nia brings news.", cards: ["c2", "c5", "c1", "c42"] },
-    { title: "Extra", summary: "x", cards: ["c3"] },
-  ],
+const outlineReply = (n = 2) => JSON.stringify({ episodes: Array.from({ length: n }, (_, i) => ({ title: `Ep ${i + 1}`, summary: `Summary ${i + 1}`,
+  beats: [{ beat: "Cold open", text: "Mara is asked to work early." }, { beat: "climax", text: "Jonah walks out." }, { beat: "Not a beat", text: "x" }] })) });
+
+describe("season outline", () => {
+  it("plans to the episode structure, with the story document as the authority", () => {
+    const { wall, options } = setup({ document: { name: "story.docx", text: "The whole story." } });
+    const system = outlineSystem(options);
+    expect(system).toContain("exactly 2 episodes of 30 minutes");
+    expect(system).toContain("COLD OPEN");
+    expect(system).toContain("CLIFFHANGER");
+    expect(system).toContain("The story document is the authority");
+    const request = outlineRequest(wall, options, "");
+    expect(request).toContain("STORY DOCUMENT (story.docx), the writer's story. Follow it.\nThe whole story.");
+    expect(request).toMatch(/CHARACTER: Mara \(3 cards\)\nMARA-01: /u);
+    expect(outlineSystem({ ...options, runtime: 60 })).toContain("TEASER");
+    expect(runtimeOf("60 minutes")).toBe(60); expect(runtimeOf("1 hour")).toBe(60); expect(runtimeOf("30 min")).toBe(30); expect(runtimeOf(undefined)).toBe(30);
+  });
+
+  it("gives exactly N episodes, each with every beat in order; a missing beat is empty", () => {
+    const { options } = setup({ episodes: 3 });
+    const outline = parseOutline(outlineReply(2), options);
+    expect(outline.episodes).toHaveLength(3);
+    expect(outline.episodes[0].beats.map((b) => b.beat)).toEqual(BEATS[30]);
+    expect(outline.episodes[0].beats.find((b) => b.beat === "Climax")!.text).toBe("Jonah walks out.");
+    expect(outline.episodes[0].beats.find((b) => b.beat === "Midpoint")!.text).toBe("");
+    expect(outline.episodes[2].title).toBe("");
+    expect(() => parseOutline("{}", options)).toThrow(/season outline/u);
+  });
 });
 
-describe("rough cut", () => {
-  it("builds a request from the chosen characters' cards and the writer's material", () => {
+describe("sorting and building", () => {
+  it("sorts each card into an episode or out of the cut, keeping story order", () => {
+    const { wall, options, ref } = setup();
+    const outline = parseOutline(outlineReply(), options);
+    const ids = ["MARA-01", "MARA-02", "MARA-03"].map((r) => ref(r).id);
+    expect(sortRequest(wall, wall.characters[0].id, ids, outline)).toContain("CARDS OF MARA, in story order\nc1 [MARA-01, Mara");
+    const sorted = parseSort(JSON.stringify({ cards: [{ id: "c1", episode: 2 }, { id: "c2", episode: 1 }, { id: "c9", episode: 1 }] }), ids, 2, false);
+    expect([...sorted.values()]).toEqual([2, 2, 0]); // c2 can't go back to episode 1; c3 left out is not in the cut
+    expect([...parseSort(JSON.stringify({ cards: [{ id: "c1", episode: 2 }, { id: "c2", episode: 1 }] }), ids, 2, true).values()]).toEqual([2, 1, 0]);
+  });
+
+  it("builds an episode beat by beat: scenes in order, merges, gaps, unused cards and checked story order", () => {
+    const { wall, options, ref } = setup();
+    const outline = parseOutline(outlineReply(), options);
+    const ids = ["MARA-01", "MARA-02", "JONAH-01", "NIA-01", "MARA-03"].map((r) => ref(r).id);
+    const request = buildRequest(wall, { ...options, document: { name: "d", text: "Doc." } }, outline, 0, ids, "");
+    expect(request).toContain("STORY DOCUMENT (d)");
+    expect(request).toContain("EPISODE 1 OF 2: Ep 1\nSummary 1\n- Cold open: Mara is asked to work early.");
+    expect(request).toContain("Next episode: Ep 2: Summary 2");
+    expect(buildSystem(options)).toContain("Build 18-25 scenes");
+    const built = parseBuild(JSON.stringify({ title: "The Shift", summary: "s",
+      scenes: [{ beat: "Climax", cards: ["c2", "c3"], why: "Same argument" }, { beat: "Cold open", cards: ["c1"], why: "Hook" }, { beat: "Act 3", cards: ["c5", "c1"] }, { beat: "nonsense", cards: ["c99"] }],
+      gaps: [{ beat: "Cliffhanger", note: "No cliffhanger: the document has Nia's news." }, { beat: "Midpoint", note: "No reversal." }],
+      contradictions: [{ cards: ["c2", "c3"], problem: "Day or night?", fix: { card: "c3", text: "At dawn." } }] }), wall, ids, options);
+    expect(built.scenes.map((s) => [s.beat, s.cards.map((id) => wall.cards.find((c) => c.id === id)!.ref)])).toEqual([["Cold open", ["MARA-01"]], ["Act 3", ["MARA-03"]], ["Climax", ["MARA-02", "JONAH-01"]]]);
+    expect(built.gaps.map((g) => g.beat)).toEqual(["Midpoint", "Cliffhanger"]);
+    expect(built.unused.map((id) => wall.cards.find((c) => c.id === id)!.ref)).toEqual(["NIA-01"]);
+    expect(built.outOfOrder).toBe(1); // MARA-02 plays after MARA-03
+    expect(built.contradictions[0].fix).toEqual({ card: ref("JONAH-01").id, text: "At dawn." });
+  });
+
+  it("estimates the whole run before anything is sent", () => {
     const { wall, options } = setup();
-    const data = { ...defaultProjectData(), idea: { schemaVersion: 1 as const, dump: "", synopsis: "A family **owes** money.", workingTitle: "The Debt", logline: "", genre: "Drama", setting: "", themes: "", updatedAt: "" } };
-    const material = storyMaterial(data, options.sources, wall.characters.map((c) => c.name));
-    expect(material).toContain("Synopsis: A family owes money.");
-    const request = roughCutRequest(wall, { ...options, document: { name: "story.docx", text: "Full story here." } }, material);
-    expect(request).toContain("CHARACTER: Mara\nc1 [MARA-01");
-    expect(request).toContain("STORY DOCUMENT (story.docx)");
-    expect(roughCutSystem(options)).toContain("exactly 2 episodes, about 3 cards each");
-    expect(roughCutSystem({ ...options, scenesPerEpisode: null })).not.toContain("cards each");
+    const size = roughCutSize(wall, options, "");
+    expect(size.requests).toBe(1 + 3 + 2);
+    expect(size.tokens).toBeGreaterThan(1000);
+    expect(storyMaterial({ ...defaultProjectData(), idea: { schemaVersion: 1, dump: "", synopsis: "A family **owes**.", workingTitle: "", logline: "", genre: "", setting: "", themes: "", updatedAt: "" } }, ["idea"], [])).toContain("Synopsis: A family owes.");
     expect(roughCutCards(wall, [wall.characters[1].id]).map((c) => c.ref)).toEqual(["JONAH-01"]);
   });
+});
 
-  it("reads the reply using only real cards, each once, in exactly N episodes and story order", () => {
+describe("creating the rough cut", () => {
+  const plan = () => {
     const { wall, options, ref } = setup();
-    const plan = parseRoughCut(`Here you go:\n\`\`\`json\n${reply}\n\`\`\``, wall, options);
-    expect(plan.episodes).toHaveLength(2);
-    expect(plan.episodes[0].title).toBe("The Shift");
-    const refs = plan.episodes.map((e) => e.cards.map((id) => wall.cards.find((c) => c.id === id)!.ref));
-    // c3 placed before c1 for Mara: put back in story order using the same slots; duplicates and unknown ids dropped.
-    expect(refs).toEqual([["MARA-01", "JONAH-01", "MARA-02"], ["MARA-03", "NIA-01"]]);
-    expect(plan.reordered).toBeGreaterThan(0);
-    expect(plan.shared).toEqual([{ cards: [ref("MARA-02").id, ref("JONAH-01").id], why: "Same argument about the shift." }]);
-    expect(plan.contradictions).toHaveLength(1);
-    expect(plan.contradictions[0].fix).toEqual({ card: ref("JONAH-01").id, text: "Jonah hears it at dawn." });
-    expect(plan.gaps).toEqual([{ episode: 2, after: ref("NIA-01").id, note: "We never see Jonah come back." }]);
-    expect(plan.unplaced).toEqual([]);
-  });
+    const outline = parseOutline(outlineReply(), options);
+    const ep1 = ["MARA-01", "MARA-02", "JONAH-01"].map((r) => ref(r).id);
+    const b1 = parseBuild(JSON.stringify({ title: "The Shift", summary: "s1", scenes: [{ beat: "Cold open", cards: ["c1"] }, { beat: "Climax", cards: ["c2", "c3"] }],
+      gaps: [{ beat: "Act 1 turn", note: "No turn." }, { beat: "Cliffhanger", note: "No hook." }], contradictions: [{ cards: ["c3"], problem: "Day or night?", fix: { card: "c3", text: "At dawn." } }] }), wall, ep1, options);
+    const result = mergePlan(outline, [b1, null], [ref("MARA-03").id], ["Episode 2 couldn't be built."]);
+    return { wall, ref, result };
+  };
 
-  it("keeps the AI's order when flashbacks are allowed", () => {
-    const { wall, options } = setup({ allowFlashbacks: true });
-    const plan = parseRoughCut(reply, wall, options);
-    expect(plan.episodes[0].cards.map((id) => wall.cards.find((c) => c.id === id)!.ref)).toEqual(["MARA-03", "JONAH-01", "MARA-01"]);
-    expect(plan.reordered).toBe(0);
-  });
-
-  it("creates a new arrangement with its own episodes and leaves Main alone", () => {
-    const { wall, options, ref } = setup();
-    const mainId = wall.activeArrangementId;
+  it("makes a new arrangement in beat order, gaps where their beat falls, merges, fixes; Main untouched", () => {
+    const { wall, ref, result } = plan();
     const mainBefore = activeArrangement(wall);
-    const plan = parseRoughCut(reply, wall, options);
-    const next = createRoughCut(wall, plan, { shared: new Set([0]), fixes: new Set([0]), gaps: new Set([0]) }, "Rough cut 1 (AI)");
+    expect(result.unused.map((id) => wall.cards.find((c) => c.id === id)!.ref)).toEqual(["MARA-03"]);
+    expect(result.episodes[1].title).toBe("Ep 2");
+    const next = createRoughCut(wall, result, { merge: true, fixes: new Set(["0:0"]), gaps: new Set(["0:1", "0:5"]) }, "Rough cut 1 (AI)", 30);
     expect(activeArrangement(next).name).toBe("Rough cut 1 (AI)");
-    expect(containersFor(next).map((c) => [c.name, c.title, c.summary])).toEqual([["Episode 1", "The Shift", "Mara asks too much."], ["Episode 2", "Market Day", "Nia brings news."]]);
     const [ep1, ep2] = containersFor(next);
-    const ep1Cards = cardsIn(next, ep1.id);
-    // MARA-02 + JONAH-01 combined into one new shared card at MARA-02's place; JONAH-01 leaves the cut.
-    expect(ep1Cards.map((c) => c.ref)).toEqual(["MARA-01", ep1Cards[1].ref]);
-    expect(ep1Cards[1].sharedFrom).toEqual([ref("MARA-02").id, ref("JONAH-01").id]);
-    expect(ep1Cards[1].shortTitle.startsWith("Shared: ")).toBe(true);
-    expect(cardsIn(next, ep2.id).map((c) => c.kind === "note" ? c.description : c.ref)).toEqual(["MARA-03", "NIA-01", "GAP: We never see Jonah come back."]);
-    // Originals kept; the fix changed the card text and kept the original.
-    const jonah = next.cards.find((c) => c.id === ref("JONAH-01").id)!;
-    expect(jonah.description).toBe("Jonah hears it at dawn.");
-    expect(jonah.aiEdit).toEqual({ original: ref("JONAH-01").description, reason: "Mara says morning, Jonah says night." });
+    expect([ep1.title, ep1.summary, ep2.title]).toEqual(["Ep 1", "Summary 1", "Ep 2"]); // the approved outline's titles win
+    expect(ep1.beats?.find((b) => b.beat === "Climax")?.text).toBe("Jonah walks out.");
+    const list = cardsIn(next, ep1.id).map((c) => isNote(c) ? c.description : c.sharedFrom ? "SHARED" : c.ref);
+    expect(list).toEqual(["MARA-01", "GAP: Act 1 turn. No turn.", "SHARED", "GAP: Cliffhanger. No hook."]); // only ticked gaps
+    // Every beat is told or marked: the beats with nothing became gaps, quoting the outline where it says something.
+    expect(result.episodes[0].gaps.map((g) => g.beat)).toEqual(["Act 1", "Act 1 turn", "Act 2", "Midpoint", "Act 3", "Cliffhanger"]);
+    expect(result.episodes[0].gaps[3].note).toBe("Nothing in the outline or the cards for this beat yet.");
+    expect(cardsIn(next, ep2.id)).toEqual([]);
+    expect(next.cards.find((c) => c.id === ref("JONAH-01").id)!.aiEdit?.original).toBe(ref("JONAH-01").description);
     expect(next.cards.find((c) => c.id === ref("MARA-02").id)).toEqual(ref("MARA-02"));
-    // Main untouched.
-    expect(next.arrangements.find((a) => a.id === mainId)).toEqual(mainBefore);
-    expect(containersFor(next, mainId)).toEqual(wall.containers);
-    expect(ownContainers(next, next.activeArrangementId)).toHaveLength(2);
-    expect(restoreOriginal(next, jonah.id).cards.find((c) => c.id === jonah.id)).toEqual(ref("JONAH-01"));
+    expect(next.arrangements.find((a) => a.id === wall.activeArrangementId)).toEqual(mainBefore);
+    expect(containersFor(next, wall.activeArrangementId)).toEqual(wall.containers);
+    expect(restoreOriginal(next, ref("JONAH-01").id).cards.find((c) => c.id === ref("JONAH-01").id)).toEqual(ref("JONAH-01"));
   });
 
-  it("does nothing extra when nothing is ticked", () => {
-    const { wall, options } = setup();
-    const plan = parseRoughCut(reply, wall, options);
-    const next = createRoughCut(wall, plan, { shared: new Set(), fixes: new Set(), gaps: new Set() }, "Rough cut");
-    expect(next.cards).toHaveLength(wall.cards.length);
+  it("without merging places each card, and nothing ticked adds nothing", () => {
+    const { wall, result } = plan();
+    const next = createRoughCut(wall, result, { merge: false, fixes: new Set(), gaps: new Set() }, "Rough cut", 30);
+    expect(cardsIn(next, containersFor(next)[0].id).map((c) => c.ref)).toEqual(["MARA-01", "MARA-02", "JONAH-01"]);
     expect(next.cards).toEqual(wall.cards);
   });
+});
 
-  it("rejects a reply that isn't JSON", () => {
-    const { wall, options } = setup();
-    expect(() => parseRoughCut("Sorry, I can't.", wall, options)).toThrow(/expected format/u);
+describe("re-assemble one episode", () => {
+  it("rebuilds only that episode to its beats, keeping sticky notes and swapping old GAP notes", () => {
+    const { wall: base, options } = setup();
+    const outline = parseOutline(outlineReply(), options);
+    const ids = roughCutCards(base, options.characterIds).map((c) => c.id);
+    const plan = mergePlan(outline, [parseBuild(JSON.stringify({ title: "A", scenes: [{ beat: "Cold open", cards: ["c1"] }, { beat: "Act 1", cards: ["c2"] }, { beat: "Act 2", cards: ["c4"] }] }), base, ids, options), null], []);
+    let wall = createRoughCut(base, plan, { merge: true, fixes: new Set(), gaps: new Set() }, "Cut", 30);
+    const ep = containersFor(wall)[0];
+    const [first, second] = cardsIn(wall, ep.id);
+    wall = addNote(wall, "Ad break", { before: second.id }).wall;
+    wall = addNote(wall, "GAP: old", { containerId: ep.id }).wall;
+    const { outline: own, index } = episodeOutline(wall, ep.id, 30);
+    expect(index).toBe(0);
+    expect(own.episodes[0].beats.find((b) => b.beat === "Cold open")?.text).toBe("Mara is asked to work early.");
+    const local = cardsIn(wall, ep.id).filter((c) => !isNote(c)).map((c) => c.id);
+    const built = parseBuild(JSON.stringify({ title: "New", summary: "n", scenes: [{ beat: "Act 2", cards: ["c1"] }, { beat: "Cold open", cards: ["c2"] }], gaps: [{ beat: "Climax", note: "No climax." }] }), wall, local, options);
+    const next = applyEpisodeBuild(wall, ep.id, built, 30, { merge: true, fixes: new Set(), gaps: new Set([0]), retitle: true, moveUnused: false });
+    expect(cardsIn(next, ep.id).map((c) => isNote(c) ? c.description : c.id)).toEqual(["Ad break", second.id, first.id, "GAP: Climax. No climax.", local[2]]);
+    expect(next.cards.some((c) => c.description === "GAP: old")).toBe(false);
+    expect(containersFor(next)[0]).toMatchObject({ title: "New", summary: "n" });
+    expect(cardsIn(next, containersFor(next)[1].id)).toEqual(cardsIn(wall, containersFor(wall)[1].id));
+    const moved = applyEpisodeBuild(wall, ep.id, built, 30, { merge: true, fixes: new Set(), gaps: new Set(), retitle: false, moveUnused: true });
+    expect(cardsIn(moved, ep.id).some((c) => c.id === local[2])).toBe(false);
+  });
+});
+
+describe("GAP note to card", () => {
+  it("replaces the note with a new card for the character, in the same place", () => {
+    let wall = demoWall();
+    const ep = containersFor(wall)[0];
+    const [first] = cardsIn(wall, ep.id);
+    const made = addNote(wall, "GAP: Climax. We never see Jonah come home.", { after: first.id });
+    wall = made.wall;
+    expect(isGapNote(made.card)).toBe(true);
+    expect(gapText(made.card)).toBe("Climax. We never see Jonah come home.");
+    const jonah = wall.characters.find((c) => c.name === "Jonah")!;
+    const result = cardFromGap(wall, made.card.id, jonah.id)!;
+    const list = cardsIn(result.wall, ep.id);
+    expect(list[1].id).toBe(result.cardId);
+    expect(list[1]).toMatchObject({ ownerId: jonah.id, notes: "Gap to fill: Climax. We never see Jonah come home." });
+    expect(result.wall.cards.some((c) => c.id === made.card.id)).toBe(false);
+    expect(cardFromGap(wall, first.id, jonah.id)).toBeNull();
   });
 });
