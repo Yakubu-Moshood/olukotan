@@ -172,6 +172,49 @@ export function containersFor(wall: StoryWall, arrangementId = wall.activeArrang
   const own = ownContainers(wall, arrangementId);
   return own.length ? own : sharedContainers(wall);
 }
+/** The writer's Main arrangement: the one marked Main, else the first using the shared episodes, else the first. */
+export function mainArrangementId(wall: StoryWall): string {
+  if (wall.mainArrangementId && wall.arrangements.some((a) => a.id === wall.mainArrangementId)) return wall.mainArrangementId;
+  return (wall.arrangements.find((a) => !ownContainers(wall, a.id).length) ?? wall.arrangements[0]).id;
+}
+/** The wall as seen from Main, for the stages that read only the locked arrangement (Structure, Pitch Pack, World). */
+export const asMain = (wall: StoryWall): StoryWall => { const id = mainArrangementId(wall); return id === wall.activeArrangementId ? wall : { ...wall, activeArrangementId: id }; };
+
+/**
+ * Makes an arrangement the writer's Main. When it has episodes of its own (e.g. a polished rough cut), those become the
+ * shared episodes; the old shared episodes are kept for the old Main (and copied for any other arrangement that used
+ * them), so nothing is lost. The old Main stays as a backup named "<name> (before <date>)" and the new Main takes its name.
+ */
+export function makeMain(wall: StoryWall, id: string, date = new Date()): StoryWall {
+  const target = wall.arrangements.find((a) => a.id === id);
+  const oldId = mainArrangementId(wall);
+  if (!target || id === oldId) return wall;
+  const old = wall.arrangements.find((a) => a.id === oldId)!;
+  let containers = wall.containers;
+  let arrangements = wall.arrangements;
+  if (ownContainers(wall, id).length) {
+    const shared = sharedContainers(wall);
+    const usingShared = wall.arrangements.filter((a) => a.id !== id && !ownContainers(wall, a.id).length);
+    const copies: StoryWallContainer[] = [];
+    const remaps = new Map<string, Map<string, string>>();
+    usingShared.forEach((a) => {
+      // The old Main keeps the original episodes (same ids, so its placements stay valid); others get copies.
+      const remap = new Map(shared.map((c) => [c.id, a.id === oldId ? c.id : storyId("ctr")]));
+      if (a.id !== oldId) remaps.set(a.id, remap);
+      shared.forEach((c) => copies.push({ ...c, id: remap.get(c.id)!, arrangementId: a.id }));
+    });
+    containers = [
+      ...wall.containers.filter((c) => c.arrangementId === id).map(({ arrangementId: _a, ...c }) => c),
+      ...wall.containers.filter((c) => c.arrangementId && c.arrangementId !== id),
+      ...copies,
+    ];
+    arrangements = wall.arrangements.map((a) => { const remap = remaps.get(a.id); return remap ? { ...a, placements: a.placements.map((p) => ({ ...p, containerId: remap.get(p.containerId) ?? p.containerId })) } : a; });
+  }
+  const stamp = date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  arrangements = arrangements.map((a) => a.id === oldId ? { ...a, name: `${old.name} (before ${stamp})` } : a.id === id ? { ...a, name: old.name } : a);
+  return { ...wall, containers, arrangements, mainArrangementId: id, activeArrangementId: id };
+}
+
 /** Kind name for the wall's episodes ("Act" for films laid out in acts). */
 export const containerKindName = (wall: StoryWall) => (containersFor(wall)[0]?.kind ?? containerKind(wall.format)) === "act" ? "Act" : "Episode";
 

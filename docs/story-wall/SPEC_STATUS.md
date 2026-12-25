@@ -67,6 +67,10 @@ the screen is `src/components/StoryWallView.tsx`. The original standalone protot
   pass per episode, with progress shown; a failed episode keeps the plan's order and is reported. **Re-assemble this
   episode (AI)** (episode ⋯ menu) reworks one episode with review (order, contradictions, gaps, optional new title).
   **GAP note → card**: "Write this card" replaces the note with a new card for a character, gap kept in its notes.
+- **Main arrangement:** `wall.mainArrangementId` (older walls: the first arrangement using the shared episodes). Structure,
+  Pitch Pack and World read Main via `asMain`, whatever is open. "Make this my Main" (`makeMain`) promotes an
+  arrangement; a rough cut's own episodes become the shared ones, the old Main keeps its episodes as a backup
+  "(before <date>)", and any other arrangement using the old episodes gets its own copies.
 - The Project wall / Character story switch slides; with no characters yet, Character story asks for one.
 - Search, movement/status filters, Unassigned-only, zoom, print cards, warm wall look on device fonts (works
   offline in the desktop app), keyboard/phone placement via the card's Episode list and Move earlier/later.

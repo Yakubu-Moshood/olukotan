@@ -1,5 +1,5 @@
 import { allTemplates, BLANK_TEMPLATE, SEASON_TEMPLATE, STRUCTURE_TEMPLATES, type StructureTemplate } from "./structure-templates";
-import { addNewCard, containersFor } from "./story-wall";
+import { addNewCard, asMain, containersFor } from "./story-wall";
 import type { StoryStructure, StoryWall, StructureBeat, StructureEpisode, StructureOutline } from "../types";
 
 /**
@@ -29,7 +29,7 @@ export function emptyStructure(mode: "film" | "series" = "film", now = new Date(
 
 /** Series when the Story Wall is laid out in episodes; a film otherwise. */
 export function startingMode(wall?: StoryWall): "film" | "series" {
-  return wall && containersFor(wall).some((container) => container.kind === "episode") ? "series" : "film";
+  return wall && containersFor(asMain(wall)).some((container) => container.kind === "episode") ? "series" : "film";
 }
 
 /**
@@ -86,7 +86,7 @@ export function addEpisode(structure: StoryStructure, label?: string, custom?: S
 /** Episodes matching the Story Wall's episodes, added once when Series starts with none. */
 export function episodesFromWall(structure: StoryStructure, wall?: StoryWall, custom?: StructureTemplate[]): StoryStructure {
   if (structure.episodes.length) return structure;
-  const names = wall ? containersFor(wall).filter((container) => container.kind === "episode").map((container) => container.name) : [];
+  const names = wall ? containersFor(asMain(wall)).filter((container) => container.kind === "episode").map((container) => container.name) : [];
   let next = structure;
   for (const name of names.length ? names : ["Episode 1"]) next = addEpisode(next, name, custom).structure;
   return next;
