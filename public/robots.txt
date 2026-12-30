@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://olukotan.com/sitemap.xml

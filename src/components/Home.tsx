@@ -47,7 +47,7 @@ export function Home({ recents, onCreate, onCreateStory, onCreateIdea, onCreateC
       <div className="hero-actions"><button className="primary large" onClick={onCreate}><FilePlus2 size={19}/> Create new project</button><button className="secondary large" onClick={onOpen}><FolderOpen size={19}/> {webMode ? "Open or sync project" : "Open project"}</button></div>
     </section>
     {(onCreateIdea || onCreateCast || onCreateStory) && <section className="stage-flow" aria-label="Start a story, step by step">
-      <h3>Start a story, step by step</h3>
+      <h2>Start a story, step by step</h2>
       <div className="stage-grid">
         {onCreateIdea && <button className="quick-card profolio-card" onClick={onCreateIdea}><Lightbulb/><span><b className="stage-num">1</b><strong>Story Idea</strong><small><em>Get it down, however messy</em></small></span></button>}
         {onCreateCast && <button className="quick-card profolio-card" onClick={onCreateCast}><UsersRound/><span><b className="stage-num">2</b><strong>Profolio <small className="pf-card-sub">(Character Bible)</small></strong><small><em>Build your characters here</em></small></span></button>}

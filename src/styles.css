@@ -789,7 +789,7 @@
 .si-q-group ul,.si-gap-list{margin:0;padding-left:18px;display:grid;gap:5px;font-size:13.5px;line-height:1.4}
 .si-gaps{margin-top:18px;border-top:1px solid var(--line);padding-top:4px}.si-gap-list{margin-top:10px}
 @media(max-width:900px){.si-body.with-questions{grid-template-columns:1fr;grid-template-rows:1fr auto}.si-questions{border-left:0;border-top:1px solid var(--line);max-height:40vh}.si-synopsis.with-reference{grid-template-columns:1fr}.si-reference{position:static;max-height:30vh}.si-page{padding:14px}.si-tabs{margin-left:0}}
-.stage-flow{padding:28px 8vw 0}.stage-flow h3{margin:0 0 10px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.stage-flow{padding:28px 8vw 0}.stage-flow h2{margin:0 0 10px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
 .stage-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;counter-reset:stage}
 .stage-grid .quick-card{position:relative}
 .stage-grid .quick-card:not(:last-child)::after{content:"→";position:absolute;right:-13px;top:50%;transform:translateY(-50%);color:var(--accent);font-size:16px;z-index:1}
@@ -1089,3 +1089,8 @@
 .rough-cut .rc-outline input,.rough-cut .rc-outline textarea{font:400 13.5px/1.4 inherit;font-family:inherit;color:#2b2520;width:100%;box-sizing:border-box}
 .rough-cut .rc-outline .rc-empty textarea{background:#fff0f4;border-color:#f3c6d4}
 .rough-cut button.link{background:none;border:0;padding:0;color:#2c63c9;text-decoration:underline;cursor:pointer;font:inherit;font-size:12.5px}
+
+/* Homepage-only contrast: preserve the palette and all editor styles. */
+.home .eyebrow,.home .stage-flow h2{color:#93361f}
+.home .hero .eyebrow{color:#dd765a}
+.home .cloud-panel p:not(.eyebrow),.home .empty-state p,.home .home-footer{color:#5b574f}
